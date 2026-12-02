@@ -48,18 +48,6 @@ export async function linkStripePaymentRecordToMember(
     if (payment.purchaseId || payment.membershipId) {
       return { ok: false as const, reason: 'intro-trial-already-granted' as const };
     }
-    if (payment.amountCents !== 700 || payment.currency !== 'usd' || payment.status !== 'SUCCEEDED' || payment.refundedAmountCents > 0) {
-      return { ok: false as const, reason: 'intro-payment-amount' as const };
-    }
-    const product = await tx.product.findFirst({
-      where: { kind: 'INTRO_TRIAL', priceCents: 700, isActive: true },
-      orderBy: { displayOrder: 'asc' },
-    });
-    if (!product) return { ok: false as const, reason: 'intro-product-not-found' as const };
-
-    const paidAt = payment.occurredAt || new Date();
-    const activateAt = input.activateAt ?? null;
-    const currentPeriodEnd = activateAt ? addDays(activateAt, INTRO_TRIAL_DAYS) : null;
     const existingPurchase = payment.stripePaymentIntentId
       ? await tx.purchase.findUnique({ where: { stripePaymentIntentId: payment.stripePaymentIntentId } })
       : null;
@@ -74,6 +62,18 @@ export async function linkStripePaymentRecordToMember(
         return { ok: false as const, reason: 'intro-trial-already-granted' as const };
       }
     }
+    if (payment.amountCents !== 700 || payment.currency !== 'usd' || payment.status !== 'SUCCEEDED' || payment.refundedAmountCents > 0) {
+      return { ok: false as const, reason: 'intro-payment-amount' as const };
+    }
+    const product = await tx.product.findFirst({
+      where: { kind: 'INTRO_TRIAL', priceCents: 700, isActive: true },
+      orderBy: { displayOrder: 'asc' },
+    });
+    if (!product) return { ok: false as const, reason: 'intro-product-not-found' as const };
+
+    const paidAt = payment.occurredAt || new Date();
+    const activateAt = input.activateAt ?? null;
+    const currentPeriodEnd = activateAt ? addDays(activateAt, INTRO_TRIAL_DAYS) : null;
     if (Date.now() >= +flyerGrantCutoff) return { ok: false as const, reason: 'intro-flyer-ended' as const };
     await lockMembershipEntitlements(tx, member.id);
     const accounts = await introClientAccounts(tx, member.id);
