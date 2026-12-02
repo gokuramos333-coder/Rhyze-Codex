@@ -54,6 +54,7 @@ export const primaryNav = [
   { label: 'Events', href: '/events' },
   { label: 'Instructors', href: '/instructors' },
   { label: 'Shop', href: '/shop' },
+  { label: 'Gift Certificates', href: '/gift-certificates' },
   { label: 'Gallery', href: '/gallery' },
   { label: 'Contact', href: '/contact' },
 ] as const;

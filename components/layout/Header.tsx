@@ -99,7 +99,7 @@ export function Header() {
 
           <nav
             aria-label="Primary"
-            className="hidden items-center gap-1 lg:flex"
+            className="hidden items-center gap-1 xl:flex"
           >
             {primaryNav.map((item) => {
               const active =
@@ -111,7 +111,7 @@ export function Header() {
                     <Link
                       href={item.href}
                       className={cn(
-                        'focus-ring inline-flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium uppercase tracking-wide transition',
+                        'focus-ring inline-flex items-center gap-1 rounded-md px-2 py-2 text-sm font-medium uppercase tracking-wide transition',
                         active
                           ? 'text-rhyze-coral'
                           : 'text-rhyze-cream hover:text-rhyze-coral',
@@ -139,7 +139,7 @@ export function Header() {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    'focus-ring rounded-md px-3 py-2 text-sm font-medium uppercase tracking-wide transition',
+                    'focus-ring whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium uppercase tracking-wide transition',
                     active
                       ? 'text-rhyze-coral'
                       : 'text-rhyze-cream hover:text-rhyze-coral',
@@ -152,14 +152,14 @@ export function Header() {
             {showAdmin && (
               <Link
                 href="/admin"
-                className="focus-ring rounded-md px-3 py-2 text-sm font-medium uppercase tracking-wide text-rhyze-gold transition hover:text-rhyze-coral"
+                className="focus-ring whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium uppercase tracking-wide text-rhyze-gold transition hover:text-rhyze-coral"
               >
                 Admin
               </Link>
             )}
           </nav>
 
-          <div className="hidden items-center gap-3 lg:flex">
+          <div className="hidden items-center gap-3 xl:flex">
             <CartButton />
             <Button
               href={portalHref}
@@ -182,7 +182,7 @@ export function Header() {
             </Button>
           </div>
 
-          <div className="flex items-center gap-2 lg:hidden">
+          <div className="flex items-center gap-2 xl:hidden">
             <Button
               href={portalHref}
               size="sm"

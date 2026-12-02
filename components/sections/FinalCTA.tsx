@@ -16,15 +16,14 @@ export function FinalCTA() {
             READY TO RHYZE?
           </h2>
           <p className="mx-auto mb-10 max-w-2xl text-lg text-rhyze-black/80 md:text-xl">
-            Seven days. Unlimited classes. Seven dollars. No catch, just the
-            floor.
+            Choose three standard classes for $39 or two weeks of unlimited standard classes for $69.
           </p>
           <Button
-            href="/join"
+            href="/intro-offers"
             size="lg"
             className="bg-rhyze-black text-rhyze-cream hover:bg-rhyze-charcoal hover:shadow-[0_0_40px_rgba(0,0,0,0.35)]"
           >
-            Start Your $7 Trial →
+            Start Your Intro Trial →
           </Button>
         </div>
       </div>

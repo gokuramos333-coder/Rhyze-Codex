@@ -42,7 +42,7 @@ export function MobileNav({
       {open && (
         <motion.div
           key="drawer"
-          className="fixed inset-0 z-[60] lg:hidden"
+          className="fixed inset-0 z-[60] xl:hidden"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

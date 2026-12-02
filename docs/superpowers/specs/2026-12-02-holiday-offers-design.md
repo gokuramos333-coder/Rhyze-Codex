@@ -24,7 +24,7 @@ Use a single paid order and claim record per purchase, with durable fulfillment 
 
 ## Intro offers and flyers
 
-Show two optional, one-time purchases for new clients only. **3 standard classes for $39 · $13 per class** and **14 days of unlimited standard classes for $69**. Neither auto-renews. Show both at signup and in pricing, and let clients continue without buying one. Remove the public seven-day offer from the home page, old marketing and checkout links, public catalog, social landing pages and public checkout. Existing purchases keep their original terms. Messages for each new offer must state its own term and limits.
+Show two optional, one-time purchases for new clients only. **3 standard classes for $39 · $13 per class** and **14 days of unlimited standard classes for $69**. Neither auto-renews. Show both at signup and in pricing, and let clients continue without buying one. Keep the homepage “Start Your Intro Trial” button and link it directly to both new offers. Remove the public seven-day offer from the home page, old marketing and checkout links, public catalog, social landing pages and public checkout. Existing purchases keep their original terms. Messages for each new offer must state its own term and limits.
 
 Proposed rules for launch are one paid intro per person across both new offers and the old seven-day pass. An account registration or buying someone a gift does not use eligibility. Prior attendance, a prior studio access purchase or a prior intro makes a client ineligible. Check eligibility before taking payment and at fulfillment. Resolve two competing checkouts without creating two usable intros or retaining payment for an unfulfilled offer.
 

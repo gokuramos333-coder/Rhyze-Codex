@@ -82,11 +82,11 @@ export function Hero() {
           className="mt-10 flex flex-col items-start gap-4 sm:flex-row sm:items-center"
         >
           <div>
-            <Button href="/join" size="lg">
-              Start Your $7 Trial <ArrowRight className="h-4 w-4" />
+            <Button href="/intro-offers" size="lg">
+              Start Your Intro Trial <ArrowRight className="h-4 w-4" />
             </Button>
             <p className="mt-2 text-xs text-rhyze-cream/60">
-              Activates with first booked class · Expires after 7 days
+              Activates with first booked class · Valid for two weeks
             </p>
           </div>
           <Link
