@@ -37,7 +37,7 @@ describe.skipIf(!url)('annual birthday gifts on native PostgreSQL', () => {
     expect(await prepareBirthdayGifts(db,new Date('2028-03-01T15:00Z'),mail,member)).toMatchObject({ granted: 0 });
     expect(await prepareBirthdayGifts(db,new Date('2029-02-28T15:00Z'),mail,member)).toMatchObject({ granted: 0 });
     expect(await prepareBirthdayGifts(db,day,mail,unrelatedInstructor)).toMatchObject({ granted: 0 });
-    expect(await prepareBirthdayGifts(db,day,mail,payingMember)).toMatchObject({ granted: 1, queued: 0 });
+    expect(await prepareBirthdayGifts(db,day,mail,payingMember)).toMatchObject({ granted: 1, queued: 1 });
     expect(await prepareBirthdayGifts(db,day,mail,freeAccount)).toMatchObject({ granted: 0, queued: 0 });
     expect(await prepareBirthdayGifts(db,day,mail,birthdayOnly)).toMatchObject({ granted: 1, queued: 1 });
     expect(await db.newsletterLead.findUnique({ where: { email: birthdayOnly+'@example.test' } })).toBeNull();
@@ -104,6 +104,40 @@ describe.skipIf(!url)('annual birthday gifts on native PostgreSQL', () => {
     expect(await prepareBirthdayGifts(db,new Date('2028-03-01T16:00Z'),mail,member)).toMatchObject({ granted: 0, queued: 0 });
     expect(birthdayClassWindow(new Date('2028-03-01T02:00Z')).day).toBe('2028-02-29');
   });
+  it.each(['email preference', 'CRM opt-out', 'do not contact', 'suppression'] as const)(
+    'respects %s for active members before queueing and before dispatch',
+    async (stop) => {
+      enable();
+      const product = await db.product.findUniqueOrThrow({ where: { slug: prefix } });
+      const createMember = () => db.user.create({ data: {
+        email: randomUUID() + '@example.test',
+        memberProfile: { create: { dateOfBirth: new Date('2000-02-29T12:00:00Z') } },
+        memberships: { create: {
+          productId: product.id, status: 'ACTIVE', currentPeriodStart: new Date('2028-02-01T05:00:00Z'),
+          currentPeriodEnd: new Date('2028-03-01T05:00:00Z'),
+        } },
+      } });
+      const pending = await createMember();
+      const blocked = await createMember();
+      expect(await prepareBirthdayGifts(db, day, mail, pending.id)).toMatchObject({ granted: 1, queued: 1 });
+      const campaign = await db.emailCampaign.findUniqueOrThrow({ where: { id: 'birthday-class-email:2028:' + pending.id } });
+      expect(await birthdayStillDeliverable(db, campaign.sentSnapshot, day)).toBe(true);
+      for (const customer of [pending, blocked]) {
+        if (stop === 'email preference') {
+          await db.notificationPreference.create({ data: { userId: customer.id, marketingEmail: false } });
+        } else if (stop === 'suppression') {
+          await db.marketingSuppression.create({ data: { email: customer.email, reason: 'Unsubscribed', source: 'Fixture' } });
+        } else {
+          await db.customerLeadProfile.create({ data: {
+            userId: customer.id, consent: stop === 'CRM opt-out' ? 'OPTED_OUT' : 'UNKNOWN',
+            doNotContact: stop === 'do not contact',
+          } });
+        }
+      }
+      expect(await birthdayStillDeliverable(db, campaign.sentSnapshot, day)).toBe(false);
+      expect(await prepareBirthdayGifts(db, day, mail, blocked.id)).toMatchObject({ granted: 1, queued: 0 });
+    },
+  );
   it('honors a linked CRM opt-in and rechecks suppressions and opt-outs before dispatch', async () => {
     enable();
     const email = prefix + 'crm@example.test';

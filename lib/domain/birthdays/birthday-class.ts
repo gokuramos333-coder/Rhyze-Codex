@@ -46,10 +46,11 @@ async function birthdayMember(db: DB, userId: string, now: Date) {
   const subscriber = await db.newsletterLead.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
   const birthdayOptIn = Boolean(user.memberProfile?.birthdayGiftOptInAt && user.memberProfile.birthdayGiftOptInAt <= now);
   const signedUp = birthdayOptIn || Boolean(subscriber) || user.leadProfile?.consent === 'OPTED_IN';
+  // Active members have the studio’s customer-profile marketing approval. Other accounts need a signup.
   if (!user.memberships.length && !signedUp) return null;
   const optedOut = user.notificationPreference?.marketingEmail === false || user.leadProfile?.consent === 'OPTED_OUT' || user.leadProfile?.doNotContact;
-  const suppression = signedUp && !optedOut ? await db.marketingSuppression.findUnique({ where: { email }, select: { email: true } }) : null;
-  return { user, email, canEmail: signedUp && !optedOut && !suppression };
+  const suppression = !optedOut ? await db.marketingSuppression.findUnique({ where: { email }, select: { email: true } }) : null;
+  return { user, email, canEmail: !optedOut && !suppression };
 }
 
 export async function birthdayStillDeliverable(db: DB, snapshot: unknown, now = new Date()) {
