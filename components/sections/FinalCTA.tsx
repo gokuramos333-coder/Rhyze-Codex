@@ -24,7 +24,7 @@ export function FinalCTA() {
             size="lg"
             className="bg-rhyze-black text-rhyze-cream hover:bg-rhyze-charcoal hover:shadow-[0_0_40px_rgba(0,0,0,0.35)]"
           >
-            Start Your Intro Trial →
+            Start your Intro Trial →
           </Button>
           <p className="mt-6 text-rhyze-black">
             Have a question about memberships?{' '}
