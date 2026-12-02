@@ -1,6 +1,7 @@
 import { assertControlledRefundCutover } from './refund-cutover';
 import {
   closedCutoverPlan,
+  inheritedFinalHold,
   verifyQuarantine,
   verifyBridgeReconciliation,
   submitBoundHostedBuild,
@@ -63,28 +64,59 @@ type HostedDeploy = Deploy & {
   draft?: boolean;
 };
 async function main() {
-  const options = parseOptions(['publish', ...process.argv.slice(2)]);
-  const root = realpathSync(process.cwd());
+  const args = process.argv.slice(2);
   const git = (...args: string[]) =>
     execFileSync('git', args, {
-      cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 16 * 1024 * 1024,
     }).trim();
+  if (args[0] === '--inspect-source') {
+    const [, base, candidate] = args;
+    if (args.length !== 3 || ![base, candidate].every(ref => /^[a-f0-9]{40}$/.test(ref))) {
+      console.error('Use --inspect-source BASE_COMMIT CANDIDATE_COMMIT with two full local commit hashes.');
+      process.exitCode = 1;
+      return;
+    }
+    try {
+      if ([base, candidate].some(ref => git('rev-parse', '--verify', ref + '^{commit}') !== ref))
+        throw Error('Expected commit object');
+      git('merge-base', '--is-ancestor', base, candidate);
+      const hold = inheritedFinalHold(git, base, candidate);
+      if (hold) {
+        console.error(hold);
+        process.exitCode = 1;
+      } else {
+        console.info('Source comparison only. No inherited FINAL hold identified. Hosted release checks are still required.');
+      }
+    } catch {
+      console.error('Source comparison failed. Check local commit ancestry and cutover manifest.');
+      process.exitCode = 1;
+    }
+    return;
+  }
+  const options = parseOptions(['publish', ...args]);
+  const root = realpathSync(process.cwd());
   if (
     realpathSync(git('rev-parse', '--show-toplevel')) !== root ||
     git('status', '--porcelain')
   )
     throw Error('Run from clean, committed reviewed source.');
   const revision = git('rev-parse', 'HEAD');
-  git('merge-base', '--is-ancestor', options.baseRef!, revision);
+  const base = git('rev-parse', options.baseRef!);
+  git('merge-base', '--is-ancestor', base, revision);
   if (
     ![`https://github.com/${REPO}.git`, `git@github.com:${REPO}.git`].includes(
       git('remote', 'get-url', 'origin'),
     )
   )
     throw Error('Unexpected Git remote.');
+  const hold = inheritedFinalHold(git, base, revision);
+  if (hold) {
+    console.error(hold);
+    process.exitCode = 1;
+    return;
+  }
   const candidates = process.env.RHYZE_NETLIFY_CLI
     ? [process.env.RHYZE_NETLIFY_CLI]
     : readdirSync(join(homedir(), '.npm/_npx')).map((name) =>
@@ -97,7 +129,7 @@ async function main() {
       );
   const closed = closedCutoverPlan(
     root,
-    git('rev-parse', options.baseRef!),
+    base,
     git('diff', '--name-only', options.baseRef!, 'HEAD')
       .split('\n')
       .filter(Boolean),
@@ -162,7 +194,6 @@ async function main() {
     return databaseIdentity(value) as string;
   }
   const current = await locked(options.expectedDeploy);
-  const base = git('rev-parse', options.baseRef!);
   if (current.commit_ref !== base && !current.title?.includes(base))
     throw Error('Live source does not match the supplied base.');
   let priorQuarantine: any;

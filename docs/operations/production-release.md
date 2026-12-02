@@ -64,6 +64,20 @@ connect the dedicated branch with builds stopped, then enable hosted builds afte
 review. Do not attach divergent `main` to production. Deploy keys are scoped to
 read this repository; the GitHub CLI token is never copied to Netlify.
 
+### Compare a candidate with a previously published source
+
+`npm run release:hosted -- --inspect-source BASE_COMMIT CANDIDATE_COMMIT` compares
+two full commit hashes in local Git history. Supply the independently observed
+published source as the base. The command works from a dirty checkout and can
+inspect a candidate on another branch. It reads committed source only.
+
+An inherited FINAL hold means both commits contain the same historical cutover
+manifest and its pinned base predates the supplied base. Preserve that record.
+The next release needs a separately reviewed procedure for its exact source and
+financial activation. Include any new schema and mirrored migrations in scope.
+The comparison exits 1 on a hold or invalid input. An exit of 0 only completes
+this source comparison. The hosted checks and release approvals still apply.
+
 ## Legacy local CLI procedure (explicit exception only)
 
 The following documents the older local upload path and its temporary PAT

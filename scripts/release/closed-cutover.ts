@@ -9,6 +9,28 @@ export type ClosedCutover = {
 };
 const sha = (s: Buffer | string) =>
   createHash('sha256').update(s).digest('hex');
+
+const manifestPath = 'scripts/release/closed-cutover.json';
+
+/** Compare committed source only. The caller separately verifies the published base. */
+export function inheritedFinalHold(
+  git: (...args: string[]) => string,
+  base: string,
+  candidate: string,
+): string | undefined {
+  const entry = git('ls-tree', '--full-tree', base, '--', manifestPath);
+  if (!entry || entry !== git('ls-tree', '--full-tree', candidate, '--', manifestPath)) return;
+  const plan = JSON.parse(git('show', `${base}:${manifestPath}`)) as ClosedCutover;
+  if (plan.version !== 1 || plan.phase !== 'FINAL' || plan.base === base ||
+      !/^[a-f0-9]{40}$/.test(plan.base) || git('merge-base', plan.base, base) !== plan.base) return;
+
+  const schemaChanges = git('diff', '--name-only', '--no-renames', base, candidate, '--',
+    ':(top)prisma/schema.prisma', ':(top)prisma/migrations', ':(top)netlify/database/migrations');
+  return 'Hosted release blocked. The inherited FINAL manifest is pinned to an earlier base. ' +
+    'Preserve the manifest and prepare an independently reviewed successor release and financial activation for the exact candidate.' +
+    (schemaChanges ? ' Include its schema or migration changes in that review.' : '');
+}
+
 /** Deliberate closed publication, never an ordinary pre-publication HTTP pass.
  * The source-bound bridge cannot refund/collect fees or admit the two events.
  * FINAL requires the independently reconciled bridge receipt before its build
@@ -19,7 +41,7 @@ export function closedCutoverPlan(
   base: string,
   changes: string[],
 ): ClosedCutover | null {
-  const file = join(root, 'scripts/release/closed-cutover.json');
+  const file = join(root, manifestPath);
   if (!existsSync(file)) return null;
   const plan = JSON.parse(readFileSync(file, 'utf8')) as ClosedCutover;
   if (
