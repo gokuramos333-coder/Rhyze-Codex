@@ -80,9 +80,9 @@ export async function PricingCards({
                   ? [
                       product.includedCredits && !product.isUnlimited
                         ? `$${(product.priceCents / 100 / product.includedCredits).toLocaleString('en-US', { maximumFractionDigits: 2 })} per standard class`
-                        : 'Standard classes included',
+                        : null,
                       'One-time payment',
-                    ]
+                    ].filter((line): line is string => line !== null)
                   : membershipDisplayDetails({
                       ...product,
                       description: displayDescription,
@@ -125,7 +125,12 @@ export async function PricingCards({
                         : 'bg-gradient-to-r from-white/10 to-transparent',
                     )}
                   />
-                  <h3 className="mb-2 font-display text-2xl tracking-wider">
+                  <h3
+                    className={cn(
+                      'mb-2 font-display text-2xl tracking-wider',
+                      group.key === 'intros' && 'min-h-16 sm:min-h-0',
+                    )}
+                  >
                     {planDisplayName(product)}
                   </h3>
                   <div className="mb-2 flex flex-wrap items-baseline gap-2">
@@ -141,9 +146,11 @@ export async function PricingCards({
                   </div>
                   {(product.includedCredits || product.isUnlimited) && (
                     <p className="mb-4 text-xs uppercase tracking-widest text-rhyze-gold">
-                      {product.isUnlimited
-                        ? 'Unlimited access'
-                        : `${product.includedCredits} credits`}
+                      {group.key === 'intros'
+                        ? `${product.isUnlimited ? 'Unlimited' : product.includedCredits} standard classes`
+                        : product.isUnlimited
+                          ? 'Unlimited access'
+                          : `${product.includedCredits} credits`}
                     </p>
                   )}
                   <ul className="mb-6 flex-1 space-y-2 text-sm text-rhyze-cream/75">

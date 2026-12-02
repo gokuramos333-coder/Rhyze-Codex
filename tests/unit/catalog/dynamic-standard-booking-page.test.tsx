@@ -70,7 +70,7 @@ describe('database-created STANDARD class booking page', () => {
     const returnPath = `/book/${slug}?occurrence=${occurrence.id}`;
     expect(screen.getByRole('link', { name: /Use Membership Credit/ }).getAttribute('href'))
       .toBe(`/sign-in?callbackUrl=${encodeURIComponent(`/member/bookings/new?occurrence=${occurrence.id}`)}`);
-    expect(screen.getByRole('link', { name: /Two-week intro offers/ }).getAttribute('href'))
+    expect(screen.getByRole('link', { name: /2-week intro offers/ }).getAttribute('href'))
       .toBe('/intro-offers');
     expect(screen.getByRole('link', { name: /Single Class/ }).getAttribute('href'))
       .toBe(`/sign-in?callbackUrl=${encodeURIComponent(`/member/membership?selected=drop-in&returnTo=${encodeURIComponent(returnPath)}`)}`);
