@@ -634,4 +634,55 @@ describe.skipIf(!database)('guest gift checkout and signed settlement', () => {
     );
     expect(create).toHaveBeenCalledOnce();
   });
+  it('serializes a member claim against a concurrent adjustment', async () => {
+    const { row, intent, session } = await order();
+    const issued = vi.spyOn(
+      await import('@/lib/gift-certificates/secrets'),
+      'issueGiftCredentials',
+    );
+    expect((await post('checkout.session.completed', session)).status).toBe(
+      200,
+    );
+    const code = issued.mock.results[0].value.code;
+    const member = await db.user.create({
+      data: {
+        email: randomUUID() + '@example.org',
+        memberProfile: { create: { phone: row.recipientPhone } },
+      },
+    });
+    const input = { actorId: member.id, memberId: member.id, code };
+    const { previewGiftClaim, confirmGiftClaim } =
+      await import('@/lib/gift-certificates/redemption');
+    const preview = await db.$transaction((tx) => previewGiftClaim(tx, input));
+    const [claim, refund] = await Promise.allSettled([
+      db.$transaction((tx) =>
+        confirmGiftClaim(tx, input, preview.confirmation),
+      ),
+      post('charge.refunded', {
+        object: 'charge',
+        id: 'ch_' + randomUUID(),
+        payment_intent: intent,
+        livemode: false,
+        currency: 'usd',
+        amount: row.amountCents,
+        amount_refunded: row.amountCents,
+        refunded: true,
+      }),
+    ]);
+    expect(refund).toMatchObject({
+      status: 'fulfilled',
+      value: { status: 200 },
+    });
+    const final = await db.giftCertificateOrder.findUniqueOrThrow({
+      where: { id: row.id },
+    });
+    expect(final.status).toBe('HOLD');
+    if (claim.status === 'fulfilled') expect(final.claimedById).toBe(member.id);
+    else expect(final.claimedAt).toBeNull();
+    expect(
+      await db.creditAccount.count({
+        where: { userId: member.id, validUntil: { gt: new Date() } },
+      }),
+    ).toBe(0);
+  });
 });
