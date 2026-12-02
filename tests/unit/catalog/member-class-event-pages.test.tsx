@@ -51,7 +51,8 @@ describe('Rachel public event to class-credit booking flow', () => {
     const props = propsIn(page);
     expect(props.some(p => p.label === 'Price' && p.value === '$15.00')).toBe(true);
     expect(props.some(p => p.href === `/book/${slug}?occurrence=${occurrence.id}`)).toBe(true);
-    expect(textIn(page)).toContain('VIP unlimited access does not use your monthly event credit');
+    expect(textIn(page)).toContain('Book with class credits, VIP unlimited access, or an event credit');
+    expect(textIn(page)).toContain('save your monthly event credit for another event');
     expect(renderToStaticMarkup(page)).toMatch(/>Event<\/span>/);
     expect(db.classTemplate.findFirst.mock.calls[0][0].where).toMatchObject({ slug, isActive: true, archivedAt: null, OR: [{ isEvent: true }, { isEvent: false, slug }] });
   });
@@ -64,7 +65,7 @@ describe('Rachel public event to class-credit booking flow', () => {
   it('displays $15 on the Events list instead of the old $25 template price', async () => {
     const page = await EventsPreview({});
     expect(textIn(page)).toContain('$ 15');
-    expect(textIn(page)).toContain('Class credits & VIP unlimited welcome');
+    expect(textIn(page)).toContain('Also accepts class credits and VIP unlimited access');
     expect(propsIn(page).some(p => p.href === `/events/${slug}?occurrence=${occurrence.id}`)).toBe(true);
   });
   it('offers member credits and an occurrence-bound $15 ticket, with the live 60-minute duration', async () => {
