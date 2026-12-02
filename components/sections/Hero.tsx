@@ -3,7 +3,7 @@
 import { motion } from 'framer-motion';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Gift } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
 export function Hero() {
@@ -79,7 +79,7 @@ export function Hero() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, delay: 0.6 }}
-          className="mt-10 flex flex-col items-start gap-4 sm:flex-row sm:items-center"
+          className="mt-10 flex flex-col items-start gap-4 sm:flex-row sm:flex-wrap"
         >
           <div>
             <Button href="/intro-offers" size="lg">
@@ -89,9 +89,12 @@ export function Hero() {
               Activates with first booked class · Valid for two weeks
             </p>
           </div>
+          <Button href="/gift-certificates" variant="outline" size="lg">
+            <Gift className="h-4 w-4 text-rhyze-gold" aria-hidden="true" /> Gift Certificates
+          </Button>
           <Link
             href="/classes#schedule"
-            className="focus-ring group rounded-full px-4 py-2 text-sm font-semibold uppercase tracking-wide text-rhyze-cream hover:text-rhyze-coral"
+            className="focus-ring group rounded-full px-4 py-2 text-sm font-semibold uppercase tracking-wide text-rhyze-cream hover:text-rhyze-coral sm:mt-2"
           >
             View Class Schedule{' '}
             <span className="inline-block transition group-hover:translate-x-1">

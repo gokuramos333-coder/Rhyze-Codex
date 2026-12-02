@@ -231,6 +231,17 @@ export function releaseTestEnvironment(
       );
     }
   }
+  // The holiday suites use separate databases on the declared callback test cluster.
+  for (const [key, database] of Object.entries({
+    GIFT_PAYMENT_TEST_DATABASE_URL: 'gift_payments_test',
+    GIFT_REDEMPTION_TEST_DATABASE_URL: 'gift_redemption_test',
+    INTRO_TEST_DATABASE_URL: 'intro_test',
+    INTRO_GUEST_TEST_DATABASE_URL: 'intro_guest_test',
+  })) {
+    const url = new URL(env.CALLBACK_TEST_DATABASE_URL!);
+    url.pathname = '/' + database;
+    env[key] = url.toString();
+  }
   const discount = discountDatabaseDeclaration({ ...source, NODE_ENV: 'test' });
   env.DISCOUNT_TEST_DATABASE_URL = discount.url;
   env.DISCOUNT_TEST_DATA_DIRECTORY = discount.dir;

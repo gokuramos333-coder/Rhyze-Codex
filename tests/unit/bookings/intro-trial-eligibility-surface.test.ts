@@ -8,7 +8,7 @@ describe('$7 intro trial checkout eligibility surface', () => {
   );
 
   it('blocks public sales of the retired seven-day plan', () => {
-    expect(membershipActions).toContain("!productIsAvailable || product.kind === 'INTRO_TRIAL'");
+    expect(membershipActions).toContain('!productIsAvailable || isSevenDayFlyer(product)');
     expect(membershipActions).toContain('startIntroCheckout');
   });
 

@@ -1,3 +1,4 @@
+import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { ClientArchiveControls } from '@/components/admin/ClientArchiveControls';
 import { getClientArchive } from '@/lib/domain/accounts/client-archive';
 import { isApprovedOwner } from '@/lib/auth/owner-access';
@@ -275,8 +276,9 @@ export default async function AdminMemberDetailPage(
         (acceptance) => acceptance.waiverVersionId === activeWaiver.id,
       )
     : null;
+  const expiry = await legacyTrialExpiry(prisma, member.id, now, member.memberships, member.creditAccounts);
   const activeMemberships = member.memberships.filter((membership) =>
-    ['ACTIVE', 'TRIALING', 'PAUSED', 'PAST_DUE'].includes(membership.status) &&
+    !expiry.memberships.has(membership.id) && ['ACTIVE', 'TRIALING', 'PAUSED', 'PAST_DUE'].includes(membership.status) &&
     (membership.product.kind !== 'INTRO_TRIAL' ||
       !introTrialIsExpired({
         activatedAt: membership.activatedAt,
@@ -293,6 +295,7 @@ export default async function AdminMemberDetailPage(
   );
   const creditBalances = availableCreditSummary(member.creditAccounts
     .filter((account) => {
+      if (expiry.creditAccounts.has(account.id)) return false;
       const membership = account.sourcePurchase?.membership;
       if (
         account.sourcePurchase?.product.kind === 'INTRO_TRIAL' &&
@@ -337,7 +340,7 @@ export default async function AdminMemberDetailPage(
     }))
     .filter(
       (account) =>
-        (account.isUnlimited || account.balance > 0) &&
+        !expiry.creditAccounts.has(account.id) && (account.isUnlimited || account.balance > 0) &&
         account.validFrom <= now &&
         (!account.validUntil || account.validUntil > now),
     );
@@ -701,7 +704,7 @@ export default async function AdminMemberDetailPage(
               <div key={membership.id} className="border-b border-black/10 py-3">
                 <div className="flex items-center justify-between gap-3">
                   <strong>{membership.product.name}</strong>
-                  <AdminStatusBadge status={membership.status} />
+                  <AdminStatusBadge status={expiry.memberships.has(membership.id) && ['ACTIVE', 'TRIALING', 'PAUSED', 'PAST_DUE'].includes(membership.status) ? 'EXPIRED' : membership.status} />
                 </div>
                 <p className="mt-1 text-xs font-bold text-rhyze-black/45">
                   {date(membership.currentPeriodStart)} – {date(membership.currentPeriodEnd)}
@@ -712,7 +715,7 @@ export default async function AdminMemberDetailPage(
                   </p>
                 )}
                 {membership.cancelAtPeriodEnd && <p className="mt-2 bg-red-100 p-2 text-xs font-black uppercase text-red-900">Cancels at period end</p>}
-                {canCancelIntroTrial(membership, now) && <CancelIntroTrialForm userId={member.id} membershipId={membership.id} action={cancelAdminIntroTrialAction} blocker={
+                {!expiry.memberships.has(membership.id) && canCancelIntroTrial(membership, now) && <CancelIntroTrialForm userId={member.id} membershipId={membership.id} action={cancelAdminIntroTrialAction} blocker={
                   membership.freezes.some((freeze) => !freeze.resumedAt) ? 'A pending or active freeze needs review before cancellation.' :
                   trialBookingHistory.some((booking) => {
                     const scope = trialBookingScope(booking.policySnapshot, membership.purchase?.creditAccount?.id ?? '', member.memberships.filter((m) => m.product.kind === 'INTRO_TRIAL').length);

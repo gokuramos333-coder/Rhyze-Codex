@@ -13,7 +13,7 @@ import { occurrenceTitle, occurrenceInstructorName } from '@/lib/domain/schedule
 import { publicOccurrenceUrl, notifyWaitlistOpening, completeWaitlistBooking } from '@/lib/domain/bookings/waitlist';
 import { classTicketPolicySnapshot } from '@/lib/payments/class-ticket';
 import { currentCreditProduct } from '@/lib/domain/credits/current-credit-product';
-import { eligibleMemberBookingCredits, memberTrialForBooking } from '@/lib/domain/bookings/member-booking-credits';
+import { memberBookingAccess } from '@/lib/domain/bookings/member-booking-credits';
 import { lockMembershipEntitlements } from '@/lib/domain/credits/entitlement-lock';
 
 import { revalidatePath } from 'next/cache';
@@ -176,11 +176,10 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
       return 'waitlist';
     }
 
-    const { trial, trialAccess } = await memberTrialForBooking(tx, user.id, occurrence, now);
+    const { eligible, trial, trialAccess } = await memberBookingAccess(tx, user.id, occurrence, now, currentUser.memberships, Boolean(specialEvent));
     if (trial && trialAccess && !trialAccess.allowed && trialAccess.reason === 'expired') {
       await tx.membership.update({ where: { id: trial.id }, data: { status: 'EXPIRED' } });
     }
-    const eligible = await eligibleMemberBookingCredits(tx, user.id, occurrence, now, currentUser.memberships, Boolean(specialEvent), trialAccess?.allowed === true);
     const account = requestedAccountId ? eligible.find(a => a.id === requestedAccountId) : eligible[0];
     if (requestedAccountId && !account) return 'access';
     if (!account && !instructorAccess && (!trialAccess || !trialAccess.allowed)) {
@@ -234,8 +233,8 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
           status: 'TRIALING',
         },
       });
-      await tx.creditAccount.updateMany({
-        where: { sourcePurchaseId: trial.purchaseId },
+      if (trial.purchaseId) await tx.creditAccount.updateMany({
+        where: { userId: user.id, sourcePurchaseId: trial.purchaseId },
         data: {
           validFrom: trialAccess.activatesAt,
           validUntil: trialAccess.expiresAt,

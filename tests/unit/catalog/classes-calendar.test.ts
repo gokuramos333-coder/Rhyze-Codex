@@ -20,4 +20,11 @@ describe('classes page calendar', () => {
   it('routes the home schedule CTA to the embedded Classes calendar', () => {
     expect(hero).toContain('href="/classes#schedule"');
   });
+
+  it('links to the intro offers and gift checkout directly from the homepage hero', () => {
+    expect(hero).toContain('href="/intro-offers"');
+    expect(hero).toContain('href="/gift-certificates"');
+    expect(hero).toContain('Gift Certificates');
+    expect(hero).not.toContain('$7');
+  });
 });

@@ -37,6 +37,9 @@ describe.skipIf(!process.env.INTRO_TEST_DATABASE_URL)('two-week intro against di
     if (!['localhost', '127.0.0.1'].includes(url.hostname) || url.pathname !== '/intro_test') throw Error('Use an owned local intro_test database.');
     const identity = await db.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
     expect(identity[0].db).toBe('intro_test');
+    // Exercise checkout in its post-cutover state on the isolated database.
+    const active = await db.product.updateMany({ where: { id: { in: [three, unlimited] } }, data: { isActive: true } });
+    expect(active.count).toBe(2);
     categoryId = (await db.classCategory.create({ data: { name: 'Intro test', slug: randomUUID() } })).id;
     waiverId = (await db.waiverVersion.findFirst({ where: { isActive: true, requiresSign: true } }) ??
       await db.waiverVersion.create({ data: { version: 1, title: 'Test', body: 'Test', effectiveAt: new Date(), isActive: true } })).id;
@@ -72,6 +75,49 @@ describe.skipIf(!process.env.INTRO_TEST_DATABASE_URL)('two-week intro against di
     await db.$transaction(tx => processStripeEvent(tx, event));
     return db.creditAccount.findUnique({ where: { sourcePurchaseId: purchase.id }, include: { entries: true } });
   }
+  async function paidFlyer(daysAgo: number) {
+    const paidAt = new Date(Date.now() - daysAgo * 86400000);
+    const product = await db.product.create({ data: {
+      slug: randomUUID(), name: 'Intro Offer 7-Days', kind: 'INTRO_TRIAL', trialDays: 7,
+      description: '', priceCents: 700, isPublic: false, eligibleCategoryIds: [],
+    } });
+    const purchase = await db.purchase.create({ data: {
+      userId, productId: product.id, amountCents: 700, paidAt, status: 'PAID',
+      stripePaymentIntentId: 'pi_' + randomUUID(),
+    } });
+    await db.membership.create({ data: {
+      userId, productId: product.id, purchaseId: purchase.id, status: 'EXPIRED', currentPeriodStart: paidAt,
+    } });
+  }
+  it('lets a former $7-only client buy one replacement intro after 30 days away', async () => {
+    await paidFlyer(45);
+    await db.booking.create({ data: { userId, occurrenceId: (await occurrence(-65)).id, status: 'ATTENDED' } });
+    expect(await checkout(unlimited)).toContain('example.invalid');
+    expect(await fulfill(unlimited)).toMatchObject({ isUnlimited: true });
+    expect(await checkout(three)).toContain('trial-ineligible');
+  });
+  it('recognizes the named historical $7 trial and disqualifies a paid studio plan acquired during checkout', async () => {
+    const imported = (contentType: string, amountCents: number) => db.sombleTransaction.create({ data: {
+      userId, contentType, amountCents, transferredAt: new Date(Date.now() - 40 * 86400000),
+      transferId: randomUUID(), paymentId: randomUUID(), supporterName: 'Fixture', sourceFile: 'history-test',
+    } });
+    await imported('Intro Offer 7-Days', 700);
+    expect(await checkout(three)).toContain('example.invalid');
+    await imported('Classpack', 8000);
+    expect(await fulfill(three)).toBeNull();
+    expect(await checkout(unlimited)).toContain('trial-ineligible');
+  });
+  it('blocks recent visits and other paid plans, even when an old $7 purchase exists', async () => {
+    await paidFlyer(45);
+    await db.booking.create({ data: { userId, occurrenceId: (await occurrence(-40)).id, status: 'ATTENDED' } });
+    expect(await checkout(three)).toContain('trial-ineligible');
+    await db.booking.updateMany({ where: { userId }, data: { status: 'NO_SHOW' } });
+    const pack = await db.product.create({ data: {
+      kind: 'CLASS_PACK', slug: randomUUID(), name: 'Regular class pack', priceCents: 8000, description: '', eligibleCategoryIds: [],
+    } });
+    await db.purchase.create({ data: { userId, productId: pack.id, amountCents: 8000, paidAt: new Date(), status: 'PAID' } });
+    expect(await checkout(three)).toContain('trial-ineligible');
+  });
   it('reuses simultaneous checkout, grants three credits once, enforces dates, eligibility and exhaustion', async () => {
     const results = await Promise.all([checkout(three), checkout(three)]);
     expect(results[0]).toMatch(/https:\/\/example.invalid/);
@@ -105,6 +151,40 @@ describe.skipIf(!process.env.INTRO_TEST_DATABASE_URL)('two-week intro against di
     expect(await checkout(unlimited)).toContain('trial-ineligible');
     await db.user.update({ where: { id: second.id }, data: { name: 'Relative ' + randomUUID() } });
     expect(await checkout(unlimited)).toContain('example.invalid');
+  });
+  it('allows a new client to buy an intro after a closed flyer payment was returned without access', async () => {
+    const flyer = await db.product.create({ data: {
+      slug: randomUUID(), name: 'Seven-day flyer', description: '', kind: 'INTRO_TRIAL',
+      priceCents: 700, trialDays: 7, isPublic: false, availabilityEnd: new Date(Date.now() - 60000),
+      eligibleCategoryIds: [],
+    } });
+    const purchase = await db.purchase.create({ data: {
+      productId: flyer.id, userId, amountCents: 700, stripeCheckoutSessionId: 'cs_' + randomUUID(),
+    } });
+    expect(await fulfill(flyer.id)).toBeNull();
+    expect(await db.auditLog.findUnique({ where: { id: 'intro-return:' + purchase.id } })).toMatchObject({
+      after: { reason: 'flyer_sales_closed' },
+    });
+    expect(await checkout(three)).toContain('trial-ineligible');
+    await db.auditLog.create({ data: {
+      id: 'intro-return-receipt:' + purchase.id, action: 'purchase.intro-return-issued',
+      entityType: 'Purchase', entityId: purchase.id, after: { refundId: 're_test', amountCents: 700 },
+    } });
+    expect(await checkout(three)).toContain('example.invalid');
+    expect((await fulfill(three))?.entries).toMatchObject([{ type: 'GRANT', quantity: 3 }]);
+    expect(await checkout(unlimited)).toContain('trial-ineligible');
+  });
+  it('preserves the original settlement of a different historical intro product', async () => {
+    const other = await db.product.create({ data: {
+      slug: randomUUID(), name: 'Archive intro', kind: 'INTRO_TRIAL', trialDays: 14, description: '',
+      priceCents: 4900, isPublic: false, availabilityEnd: new Date(Date.now() - 60000), eligibleCategoryIds: [],
+    } });
+    const purchase = await db.purchase.create({ data: {
+      userId, productId: other.id, amountCents: 4900, stripeCheckoutSessionId: 'cs_' + randomUUID(),
+    } });
+    await fulfill(other.id);
+    expect(await db.membership.findUnique({ where: { purchaseId: purchase.id } })).toMatchObject({ productId: other.id });
+    expect(await db.auditLog.findUnique({ where: { id: 'intro-return:' + purchase.id } })).toBeNull();
   });
   it('switches an open checkout and resets only a last timely pre-start cancellation', async () => {
     expect(await checkout(three)).toContain('example.invalid');

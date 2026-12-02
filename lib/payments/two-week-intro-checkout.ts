@@ -1,7 +1,7 @@
 import type Stripe from 'stripe';
 import { prisma } from '@/lib/db/prisma';
 import { lockMembershipEntitlements } from '@/lib/domain/credits/entitlement-lock';
-import { hasPriorStudioAccess, introClientAccounts, pendingIntro } from '@/lib/domain/bookings/intro-entitlement';
+import { isTwoWeekIntroEligible, introClientAccounts, pendingIntro } from '@/lib/domain/bookings/intro-entitlement';
 
 type Outcome = { url: string } | { result: 'trial-ineligible' | 'intro-checkout-pending' | 'checkout-error' };
 export async function startIntroCheckout(input: {
@@ -13,7 +13,7 @@ export async function startIntroCheckout(input: {
     const purchase = await prisma.$transaction(async tx => {
       await lockMembershipEntitlements(tx, userId);
       const accounts = await introClientAccounts(tx, userId);
-      if (await hasPriorStudioAccess(tx, accounts)) return null;
+      if (!await isTwoWeekIntroEligible(tx, accounts)) return null;
       const pending = await pendingIntro(tx, accounts);
       return pending ?? tx.purchase.create({ data: { userId, productId, amountCents } });
     });

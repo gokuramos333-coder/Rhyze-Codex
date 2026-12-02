@@ -12,7 +12,7 @@ import { endOfGiftWindow } from '@/lib/gift-certificates/dates';
 const database = process.env.GIFT_PAYMENT_TEST_DATABASE_URL;
 if (
   database &&
-  (new URL(database).hostname !== 'localhost' ||
+  (!['localhost', '127.0.0.1'].includes(new URL(database).hostname) ||
     new URL(database).pathname !== '/gift_payments_test')
 ) {
   throw Error('Use the isolated local gift_payments_test database.');

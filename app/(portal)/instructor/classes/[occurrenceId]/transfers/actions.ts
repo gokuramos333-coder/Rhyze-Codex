@@ -17,7 +17,7 @@ import { evaluateIntroTrialBooking } from '@/lib/domain/bookings/intro-trial-rul
 import { bookingPolicySnapshotWithAccess } from '@/lib/domain/bookings/booking-access';
 import { chargeAttendanceFee, refundAttendanceFee } from '@/lib/payments/attendance-fee';
 import { vipEntitlementInclude } from '@/lib/domain/credits/vip-access';
-import { transferBookingAccessType, transferEntitlementAllowed } from '@/lib/domain/transfers/transfer-entitlement';
+import { transferBookingAccessType, currentTransferEntitlementAllowed } from '@/lib/domain/transfers/transfer-entitlement';
 
 export async function transferBookingAction(formData: FormData) {
   const instructor = await requireArea('instructor');
@@ -86,7 +86,7 @@ export async function transferBookingAction(formData: FormData) {
   if (!requestedDestination) {
     redirect(`/instructor/classes/${booking.occurrenceId}/transfers?booking=${booking.id}&error=destination`);
   }
-  if (!transferEntitlementAllowed({ accessType, creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id, user: booking.user, sourceIsEvent: booking.occurrence.template.isEvent,
+  if (!await currentTransferEntitlementAllowed(prisma, { accessType, creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id, user: booking.user, sourceIsEvent: booking.occurrence.template.isEvent,
     destinationIsEvent: requestedDestination.template.isEvent, destinationStartsAt: requestedDestination.startAt, now: new Date() })) {
     redirect(`/instructor/classes/${booking.occurrenceId}/transfers?booking=${booking.id}&error=destination`);
   }
@@ -112,7 +112,7 @@ export async function transferBookingAction(formData: FormData) {
     redirect(`/instructor/classes/${booking.occurrenceId}/transfers?booking=${booking.id}&error=destination`);
   }
   const preflightUser = await prisma.user.findUnique({ where: { id: booking.userId }, include: { instructorProfile: true, creditAccounts: transferCreditAccountsInclude, memberships: { include: vipEntitlementInclude } } });
-  if (!preflightUser || !transferEntitlementAllowed({
+  if (!preflightUser || !await currentTransferEntitlementAllowed(prisma, {
     creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,
     accessType: transferBookingAccessType({ policySnapshot: booking.policySnapshot, bookingSource: booking.source, reservation, memberships: preflightUser.memberships }),
     user: preflightUser, sourceIsEvent: booking.occurrence.template.isEvent,
@@ -168,7 +168,7 @@ export async function transferBookingAction(formData: FormData) {
     });
     if (!destination || destination.startAt > new Date(booking.occurrence.startAt.getTime() + 14 * 24 * 60 * 60_000) || destination.startAt < new Date()) return false;
     const currentUser = await tx.user.findUnique({ where: { id: booking.userId }, include: { instructorProfile: true, creditAccounts: transferCreditAccountsInclude, memberships: { include: vipEntitlementInclude } } });
-    if (!currentUser || !transferEntitlementAllowed({
+    if (!currentUser || !await currentTransferEntitlementAllowed(tx, {
       creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,
       accessType: transferBookingAccessType({ policySnapshot: booking.policySnapshot, bookingSource: booking.source, reservation, memberships: currentUser.memberships }),
       user: currentUser, sourceIsEvent: booking.occurrence.template.isEvent,

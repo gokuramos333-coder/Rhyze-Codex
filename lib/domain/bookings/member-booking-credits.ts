@@ -1,3 +1,4 @@
+import { legacyTrialExpiry, type LegacyTrialExpiry } from './legacy-trial-access';
 import type { Prisma } from '@prisma/client';
 import { bookableCreditStart, introAccountAllows } from './two-week-intro';
 import { evaluateIntroTrialBooking } from './intro-trial-rules';
@@ -13,10 +14,11 @@ import { singleEventCreditCovers } from '@/lib/payments/special-event-credit';
 
 type Occurrence = { id: string; startAt: Date; endAt: Date; template: { isEvent: boolean; name: string; slug: string }; instructor: { name: string | null } | null };
 
-export async function memberTrialForBooking(tx: Prisma.TransactionClient, userId: string, occurrence: Occurrence, now: Date) {
+export async function memberTrialForBooking(tx: Prisma.TransactionClient, userId: string, occurrence: Pick<Occurrence, 'startAt'> & { template: { isEvent: boolean } }, now: Date, expiry: LegacyTrialExpiry) {
   const trial = await tx.membership.findFirst({
     where: {
       userId,
+      id: { notIn: [...expiry.memberships.keys()] },
       status: { in: ['TRIALING', 'ACTIVE'] },
       product: { kind: 'INTRO_TRIAL' },
     },
@@ -46,8 +48,8 @@ export async function memberTrialForBooking(tx: Prisma.TransactionClient, userId
   return { trial, trialAccess };
 }
 
-export async function eligibleMemberBookingCredits(tx: Prisma.TransactionClient, userId: string, occurrence: Occurrence, now: Date,
-  memberships: RenewalMembership[], specialEvent: boolean, trialAllowed: boolean) {
+export async function memberBookingAccess(tx: Prisma.TransactionClient, userId: string, occurrence: Occurrence, now: Date,
+  memberships: RenewalMembership[], specialEvent: boolean) {
   const accounts = await tx.creditAccount.findMany({
     where: {
       userId,
@@ -65,8 +67,11 @@ export async function eligibleMemberBookingCredits(tx: Prisma.TransactionClient,
     },
     orderBy: { createdAt: 'asc' },
   });
+  const expiry = await legacyTrialExpiry(tx, userId, now, memberships, accounts, occurrence.startAt);
+  const { trial, trialAccess } = await memberTrialForBooking(tx, userId, occurrence, now, expiry);
   const eligible = prioritizeMemberEventCredits(accounts, occurrence.template).filter(
     (item) => {
+      if (expiry.creditAccounts.has(item.id)) return false;
       if (specialEvent && !singleEventCreditCovers(item, now, occurrence.startAt)) return false;
       const productKind = currentCreditProduct(item)?.kind ?? null;
       const isEventCredit = eventCreditCanBook({
@@ -81,7 +86,7 @@ export async function eligibleMemberBookingCredits(tx: Prisma.TransactionClient,
         ? isEventCredit
         : true;
       const isSingleClassCredit = productKind === 'DROP_IN';
-      const validIntroTrialCredit = productKind !== 'INTRO_TRIAL' || trialAllowed;
+      const validIntroTrialCredit = productKind !== 'INTRO_TRIAL' || (trialAccess?.allowed === true && item.sourcePurchaseId === trial?.purchaseId);
       const productAllowsOccurrence = complimentaryStandardAccessCanBook({
         customPlanType: currentCreditProduct(item)?.customPlanType,
         isEvent: occurrence.template.isEvent,
@@ -116,7 +121,7 @@ export async function eligibleMemberBookingCredits(tx: Prisma.TransactionClient,
       );
     },
   );
-  if (!eligible.some(isSelectableGiftAccount)) return eligible;
-  return eligible.sort((a, b) => Number(b.isUnlimited) - Number(a.isUnlimited) ||
+  if (eligible.some(isSelectableGiftAccount)) eligible.sort((a, b) => Number(b.isUnlimited) - Number(a.isUnlimited) ||
     (a.validUntil?.getTime() ?? Infinity) - (b.validUntil?.getTime() ?? Infinity));
+  return { eligible, trial, trialAccess };
 }
