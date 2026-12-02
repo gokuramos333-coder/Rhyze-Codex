@@ -1,3 +1,5 @@
+import {extraGiftAdjustmentTypes} from '@/lib/gift-certificates/adjustments';
+import { reconcileGiftAdjustment } from '@/lib/gift-certificates/fulfillment';
 import { adjustmentIntent, readEventCaptureProof } from '@/lib/payments/event-capture-evidence';
 import { financialLock } from '@/lib/payments/refund-review';
 import { reconcileVipRenewalStripeEvent } from '@/lib/domain/bookings/vip-renewal-continuity';
@@ -29,13 +31,16 @@ function logFailure(event: Stripe.Event, phase: string, error: unknown) {
 async function retainSignedEvent(event: Stripe.Event, rawBody: string, error?: string) {
   const receipt = {where:{id:event.id}, update:error?{error}:{},
     create:{id:event.id,type:event.type,payload:JSON.parse(rawBody),...(error?{error}:{})}};
-  const intent = adjustmentIntent(event);
+  const normalIntent = adjustmentIntent(event);
+  const intent = normalIntent || adjustmentIntent(event,extraGiftAdjustmentTypes);
   if (!intent) return prisma.stripeEvent.upsert(receipt);
   return retrySerializableTransaction(() => prisma.$transaction(async tx => {
     await financialLock(tx,null,intent);
     // Physical versions invalidate a paid transaction that began on an older snapshot.
     await tx.$executeRaw`SELECT bf_lock_checkout_evidence(NULL,${intent},NULL)`;
     const retained = await tx.stripeEvent.upsert(receipt);
+    await reconcileGiftAdjustment(tx,intent,!error);
+    if (!normalIntent) return retained;
     // A checkout that won admission immediately before the adjustment keeps its
     // financial history; the private review removes its eligibility immediately.
     const rows = await tx.$queryRaw<{id:string}[]>`UPDATE "CommerceOrder" o SET status='FULFILLMENT_REVIEW'
@@ -105,7 +110,13 @@ export async function POST(request: Request) {
           // Recheck inside the serializable transaction so concurrent deliveries cannot replay fulfillment.
           const current = await tx.stripeEvent.findUnique({ where: { id: event.id } });
           if (current?.processedAt) return;
-          await processStripeEvent(tx, hydratedEvent, proof);
+          const adjustedIntent = adjustmentIntent(hydratedEvent,extraGiftAdjustmentTypes);
+          const adjustedGift = adjustedIntent && await tx.giftCertificateOrder.findUnique({
+            where: { stripePaymentIntentId: adjustedIntent }, select: { id: true },
+          });
+          // Gift adjustments were reconciled from all signed observations at retention.
+          // Applying an older discrete event here could undo a later dispute resolution.
+          if (!adjustedGift) await processStripeEvent(tx, hydratedEvent, proof);
           await tx.stripeEvent.update({ where: { id: event.id }, data: { processedAt: new Date(), error: null } });
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

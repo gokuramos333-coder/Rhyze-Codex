@@ -4,7 +4,8 @@ import {
   buildCallbackAvailability,
   callbackWindow,
   CALLBACK_BUFFER_MINUTES,
-  CALLBACK_MINUTES,
+  callbackMinutes,
+  type CallbackKind,
 } from './callback-availability';
 import { queueEmail } from '@/lib/notifications/email-queue';
 import { retrySerializableTransaction } from '@/lib/payments/transaction-retry';
@@ -20,7 +21,7 @@ export class CallbackError extends Error {
   }
 }
 
-export async function getCallbackAvailability(db: Client, now = new Date()) {
+export async function getCallbackAvailability(db: Client, now = new Date(), kind?: CallbackKind) {
   const { start, end } = callbackWindow(now);
   const buffer = CALLBACK_BUFFER_MINUTES * 60_000;
   const [studio, reserved] = await Promise.all([
@@ -37,12 +38,13 @@ export async function getCallbackAvailability(db: Client, now = new Date()) {
       select: { startAt: true, endAt: true },
     }),
   ]);
-  return buildCallbackAvailability(now, studio, reserved);
+  return buildCallbackAvailability(now, studio, reserved, kind);
 }
 
 function sameRequest(
   saved: {
     startAt: Date;
+    endAt: Date;
     name: string;
     email: string;
     phone: string;
@@ -51,6 +53,7 @@ function sameRequest(
   input: CallbackInput,
 ) {
   return (
+    saved.endAt.getTime() - saved.startAt.getTime() === callbackMinutes(input.kind) * 60_000 &&
     saved.startAt.toISOString() === input.startAt &&
     (['name', 'email', 'phone', 'message'] as const).every(
       (key) => saved[key] === input[key],
@@ -77,7 +80,7 @@ export async function reserveCallback(
               throw new CallbackError('request_conflict');
             return existing;
           }
-          const availability = await getCallbackAvailability(tx, now);
+          const availability = await getCallbackAvailability(tx, now, input.kind);
           if (
             !availability.days.some((day) => day.slots.includes(input.startAt))
           )
@@ -110,6 +113,7 @@ export async function reserveCallback(
           }).format(startAt);
           const email = await queueEmail(tx, {
             to: site.emails.melissa,
+            cc: input.kind === 'membership' ? [site.emails.vanessa] : [],
             replyTo: [input.email],
             subject: `Callback requested: ${label} — ${input.name}`,
             template: 'CONTACT_FORM',
@@ -119,9 +123,9 @@ export async function reserveCallback(
               senderName: input.name,
               senderEmail: input.email,
               senderPhone: input.phone,
-              inquiryType: 'callback',
+              inquiryType: input.kind === 'membership' ? 'membership callback' : 'callback',
               adminUrl: '/admin/email-archive',
-              body: `Please call ${input.name} at ${input.phone} on ${label}. This is a ${CALLBACK_MINUTES}-minute callback (${STUDIO_TIME_ZONE}).${input.message ? ` Question: ${input.message}` : ''}`,
+              body: `Please call ${input.name} at ${input.phone} on ${label}. This is a ${callbackMinutes(input.kind)}-minute ${input.kind === 'membership' ? 'membership call with Melissa or Vanessa' : 'callback'} (${STUDIO_TIME_ZONE}).${input.message ? ` Question: ${input.message}` : ''}`,
             },
           });
           // Keep the callback details readable in Admin's Email Archive even
@@ -137,7 +141,7 @@ export async function reserveCallback(
             data: {
               requestKey: input.requestKey,
               startAt,
-              endAt: new Date(startAt.getTime() + CALLBACK_MINUTES * 60_000),
+              endAt: new Date(startAt.getTime() + callbackMinutes(input.kind) * 60_000),
               name: input.name,
               email: input.email,
               phone: input.phone,

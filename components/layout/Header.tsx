@@ -77,13 +77,13 @@ export function Header() {
             : 'bg-transparent',
         )}
       >
-        <div className="mx-auto flex h-44 max-w-7xl items-center justify-between gap-6 px-6">
+        <div className="mx-auto flex h-44 max-w-screen-2xl items-center justify-between gap-3 px-4 2xl:px-6">
           <Link
             href="/"
             aria-label={`${site.name}, Home`}
             className="focus-ring flex shrink-0 items-center gap-3 rounded-md"
           >
-            <span className="relative block h-20 w-28 shrink-0 md:h-24 md:w-36">
+            <span className="relative block h-20 w-28 shrink-0 md:h-24 md:w-32 2xl:w-36">
               <Image
                 src="/brand/rhyze-logo-header.png"
                 alt=""
@@ -99,7 +99,7 @@ export function Header() {
 
           <nav
             aria-label="Primary"
-            className="hidden items-center gap-1 xl:flex"
+            className="hidden items-center gap-0 xl:flex"
           >
             {primaryNav.map((item) => {
               const active =
@@ -111,7 +111,7 @@ export function Header() {
                     <Link
                       href={item.href}
                       className={cn(
-                        'focus-ring inline-flex items-center gap-1 rounded-md px-2 py-2 text-sm font-medium uppercase tracking-wide transition',
+                        'focus-ring inline-flex items-center gap-1 rounded-md px-1.5 py-2 text-xs font-medium uppercase tracking-normal 2xl:px-2 2xl:text-sm transition',
                         active
                           ? 'text-rhyze-coral'
                           : 'text-rhyze-cream hover:text-rhyze-coral',
@@ -139,7 +139,7 @@ export function Header() {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    'focus-ring whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium uppercase tracking-wide transition',
+                    'focus-ring whitespace-nowrap rounded-md px-1.5 py-2 text-xs font-medium uppercase tracking-normal 2xl:px-2 2xl:text-sm transition',
                     active
                       ? 'text-rhyze-coral'
                       : 'text-rhyze-cream hover:text-rhyze-coral',
@@ -152,14 +152,14 @@ export function Header() {
             {showAdmin && (
               <Link
                 href="/admin"
-                className="focus-ring whitespace-nowrap rounded-md px-2 py-2 text-sm font-medium uppercase tracking-wide text-rhyze-gold transition hover:text-rhyze-coral"
+                className="focus-ring whitespace-nowrap rounded-md px-1.5 py-2 text-xs font-medium uppercase tracking-normal 2xl:px-2 2xl:text-sm text-rhyze-gold transition hover:text-rhyze-coral"
               >
                 Admin
               </Link>
             )}
           </nav>
 
-          <div className="hidden items-center gap-3 xl:flex">
+          <div className="hidden items-center gap-2 xl:flex">
             <CartButton />
             <Button
               href={portalHref}

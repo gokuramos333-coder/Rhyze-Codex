@@ -54,7 +54,7 @@ describe('public callback endpoint', () => {
       days: [],
     };
     dependencies.availability.mockResolvedValue(availability);
-    const response = await GET();
+    const response = await GET(new Request('https://www.rhyzefitness.com/api/contact/callback'));
     expect(await response.json()).toEqual(availability);
     expect(response.headers.get('cache-control')).toContain('no-store');
     expect(dependencies.reserve).not.toHaveBeenCalled();
@@ -63,7 +63,7 @@ describe('public callback endpoint', () => {
     dependencies.availability.mockRejectedValue(
       new Error('private database details'),
     );
-    const response = await GET();
+    const response = await GET(new Request('https://www.rhyzefitness.com/api/contact/callback'));
     expect(response.status).toBe(503);
     expect(await response.text()).not.toContain('private database details');
   });

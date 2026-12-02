@@ -7,22 +7,14 @@ describe('$7 intro trial checkout eligibility surface', () => {
     'utf8',
   );
 
-  it('only blocks the intro trial for members who already used the intro trial', () => {
-    const introTrialBlock = membershipActions.slice(
-      membershipActions.indexOf("if (product.kind === 'INTRO_TRIAL')"),
-      membershipActions.indexOf("if (!stripeIsConfigured()"),
-    );
-
-    expect(introTrialBlock).toContain('previousTrial');
-    expect(introTrialBlock).not.toContain('previousBooking');
-    expect(introTrialBlock).not.toContain('previousPurchase');
-    expect(introTrialBlock).not.toContain('importedClient');
-    expect(introTrialBlock).not.toContain('sombleClientProfile');
+  it('blocks public sales of the retired seven-day plan', () => {
+    expect(membershipActions).toContain("!productIsAvailable || product.kind === 'INTRO_TRIAL'");
+    expect(membershipActions).toContain('startIntroCheckout');
   });
 
   it('books against the first intro-trial class date when stale trials were never activated', () => {
     const bookingActions = readFileSync(
-      'app/(portal)/member/bookings/actions.ts',
+      'lib/domain/bookings/member-booking-credits.ts',
       'utf8',
     );
 

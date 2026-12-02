@@ -96,33 +96,13 @@ describe('membership checkout return', () => {
     });
   });
 
-  it('returns paid memberships through immediate entitlement fulfillment', async () => {
+  it('blocks stale public seven-day checkouts even when old fee consent is submitted', async () => {
     const formData = new FormData();
     formData.set('productId', 'product_intro');
     formData.set('trialPolicyAccepted', 'on');
-
-    await expect(startCheckoutAction(formData)).rejects.toThrow(
-      'redirect:https://checkout.stripe.com/c/pay/cs_intro',
-    );
-
-    expect(mocks.checkoutCreate).toHaveBeenCalledOnce();
-    expect(mocks.purchaseCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        policyAcceptedAt: expect.any(Date),
-        policyAcceptance: expect.objectContaining({
-          lateCancellationFeeCents: 1_000,
-          noShowFeeCents: 1_000,
-        }),
-      }),
-    });
-    expect(mocks.checkoutCreate.mock.calls[0][0]).toMatchObject({
-      wallet_options: { link: { display: 'never' } },
-      payment_intent_data: { setup_future_usage: 'off_session' },
-      success_url:
-        'https://www.rhyzefitness.com/api/checkout/membership/success?session_id={CHECKOUT_SESSION_ID}&plan=intro_7day',
-      cancel_url:
-        'https://www.rhyzefitness.com/member/membership?result=cancelled&plan=intro_7day',
-    });
+    await expect(startCheckoutAction(formData)).rejects.toThrow('result=unavailable');
+    expect(mocks.checkoutCreate).not.toHaveBeenCalled();
+    expect(mocks.purchaseCreate).not.toHaveBeenCalled();
   });
 
   it('creates one-time pack checkout even when the saved price is recurring, without charging or subscribing', async () => {
@@ -161,9 +141,9 @@ describe('membership checkout return', () => {
       stripeCustomerId: null, source_label: 'Meta Ad', source_fbclid: 'abc123',
       source_utm_campaign: 'original-campaign', source_captured_at: new Date('2026-09-22T00:00:00Z'),
     });
+    mocks.productFindFirst.mockResolvedValue({ id: 'product_drop_in', slug: 'drop-in', kind: 'DROP_IN', billingInterval: 'ONE_TIME', priceCents: 1800, isActive: true, isPublic: true });
     const formData = new FormData();
-    formData.set('productId', 'product_intro');
-    formData.set('trialPolicyAccepted', 'on');
+    formData.set('productId', 'product_drop_in');
     await expect(startCheckoutAction(formData)).rejects.toThrow('redirect:https://checkout.stripe.com/c/pay/cs_intro');
     expect(mocks.checkoutCreate.mock.calls[0][0].metadata).toMatchObject({
       purchaseId: 'purchase_intro', source_label: 'Meta Ad', source_fbclid: 'abc123',
@@ -172,7 +152,6 @@ describe('membership checkout return', () => {
   });
 
   it.each([
-    ['intro-offer', 'INTRO_TRIAL', 'ONE_TIME', 'intro_7day'],
     ['drop-in', 'DROP_IN', 'ONE_TIME', 'single_class'],
     ['elevate', 'LIMITED_MEMBERSHIP', 'MONTHLY', 'elevate'],
     ['ritual', 'LIMITED_MEMBERSHIP', 'MONTHLY', 'ritual'],

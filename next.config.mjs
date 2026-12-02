@@ -9,6 +9,12 @@ if (process.env.NETLIFY === 'true' &&
      !/^[a-f0-9]{40}$/.test(financialBuildIdentity.RHYZE_FINANCIAL_SOURCE_SHA))) {
   throw new Error('Exact hosted financial build identity required');
 }
+const giftCertificateAssets = [
+  './lib/gift-certificates/assets/DejaVuSans.ttf',
+  './components/holiday-offers/fonts/cormorant-garamond-italic-500.ttf',
+  './public/brand/rhyze-logo-header.png',
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   env: financialBuildIdentity,
@@ -25,6 +31,10 @@ const nextConfig = {
   },
   serverExternalPackages: ['@node-rs/argon2', 'heic-convert'],
   outputFileTracingIncludes: {
+    '/api/stripe/webhook': giftCertificateAssets,
+    '/api/jobs/stripe-sync': giftCertificateAssets,
+    '/api/admin/payments/reconcile-history': giftCertificateAssets,
+    '/admin/payments': giftCertificateAssets,
     '/*': [
       './node_modules/.prisma/client/libquery_engine-rhel-openssl-3.0.x.so.node',
       './node_modules/@node-rs/argon2-linux-x64-gnu/**/*',

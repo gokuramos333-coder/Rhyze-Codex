@@ -1,3 +1,4 @@
+import { resetUnusedIntro } from '@/lib/domain/bookings/intro-entitlement';
 import { confirmationReferencesOccurrence } from '@/lib/notifications/booking-confirmation-delivery';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { lockMembershipEntitlements } from '@/lib/domain/credits/entitlement-lock';
@@ -98,6 +99,7 @@ async function deleteScheduledOccurrenceInTransaction(
       where: { id: booking.id },
       data: { status: 'CANCELLED', cancelledAt: now },
     });
+    await resetUnusedIntro(tx, booking.policySnapshot, now);
     const entries = await tx.creditLedgerEntry.findMany({
       where: {
         bookingId: booking.id,

@@ -22,6 +22,7 @@ export function bookingAccessType(input: {
   const savedAccessType = snapshotValue(input.policySnapshot, 'accessType');
   if (
     savedAccessType === 'STANDARD' ||
+    savedAccessType === 'TWO_WEEK_INTRO' ||
     savedAccessType === 'INTRO_TRIAL' ||
     savedAccessType === 'VIP' ||
     savedAccessType === 'COMPLIMENTARY'

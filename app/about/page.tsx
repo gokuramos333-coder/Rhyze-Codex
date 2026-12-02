@@ -129,8 +129,8 @@ export default function AboutPage() {
             <Button href="/instructors" size="lg">
               Meet the founders →
             </Button>
-            <Button href="/join" size="lg" variant="outline">
-              Start $7 Trial
+            <Button href="/intro-offers" size="lg" variant="outline">
+              Start Your Intro Trial
             </Button>
           </div>
         </div>

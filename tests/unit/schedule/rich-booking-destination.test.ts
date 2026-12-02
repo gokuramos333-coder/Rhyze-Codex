@@ -32,7 +32,7 @@ describe('schedule booking destinations', () => {
     const source = readFileSync('app/book/[slug]/page.tsx', 'utf8');
 
     expect(source).toContain('Use Membership Credit');
-    expect(source).toContain('Intro Offer 7-Days');
+    expect(source).toContain('Two-week intro offers');
     expect(source).toContain('Single Class');
     expect(source).toContain('singleClassPrice');
     expect(source).toContain('<Link');

@@ -16,9 +16,10 @@ const unavailable = `The callback calendar is temporarily unavailable. Please ca
 const json = (value: unknown, status = 200) =>
   NextResponse.json(value, { status, headers });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    return json(await getCallbackAvailability(prisma));
+    const kind = new URL(request.url).searchParams.get('kind') === 'membership' ? 'membership' : 'general';
+    return json(await getCallbackAvailability(prisma, new Date(), kind));
   } catch {
     return json({ error: 'unavailable', message: unavailable }, 503);
   }

@@ -21,7 +21,7 @@ it('updates the visible payable total and seats when choosing a pair or eligible
  fireEvent.click(screen.getByLabelText('Use one VIP event credit + pay $15'));
  expect(screen.getByRole('status').textContent).toContain('credit + $15 · 2 spots');
  fireEvent.change(screen.getByLabelText('Ticket option'),{target:{value:'CREDIT'}});
- expect(screen.getByRole('link',{name:'Continue with VIP event credit'}).getAttribute('href')).toContain('occurrence=cmvv9bp4g0001gt09ewtk8n57');
+ expect(screen.getByRole('link',{name:'Continue with event credit'}).getAttribute('href')).toContain('occurrence=cmvv9bp4g0001gt09ewtk8n57');
  expect(screen.getByRole('status').textContent).toContain('event credit');
  fireEvent.change(screen.getByLabelText('Ticket option'),{target:{value:'SINGLE'}});
  expect(screen.getByRole('status').textContent).toContain('$25');
@@ -63,7 +63,7 @@ it('shows identical paid options for Fishers and does not offer regular class cr
  render(<EventCheckoutButton specialTicketSalesEnabled slug="get-fit-with-the-fishers-mw000b75" occurrenceId="schedule-import-12cc3b9897966042d0954cb495b0"/>);
  expect(screen.getByRole('status').textContent).toContain('$25');
  fireEvent.change(screen.getByLabelText('Ticket option'),{target:{value:'CREDIT'}});
- expect(screen.getByRole('link',{name:'Continue with VIP event credit'}).getAttribute('href')).toContain('schedule-import-12cc3b9897966042d0954cb495b0');
+ expect(screen.getByRole('link',{name:'Continue with event credit'}).getAttribute('href')).toContain('schedule-import-12cc3b9897966042d0954cb495b0');
  expect(screen.queryByRole('option',{name:/class credit/})).toBeNull();
  fireEvent.change(screen.getByLabelText('Ticket option'),{target:{value:'PAIR'}});
  expect(screen.getByRole('status').textContent).toContain('$40 total · 2 spots');

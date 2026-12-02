@@ -13,6 +13,7 @@ const MAX_ATTEMPTS = 5;
 type Submission = {
   from: string;
   to: string[];
+  cc?: string[];
   replyTo: string[];
   subject: string;
   text: string;
@@ -154,6 +155,7 @@ export async function deliverCallbackEmail(
       {
         from,
         to: [message.to],
+        ...(message.cc?.length ? { cc: message.cc } : {}),
         replyTo: message.replyTo,
         ...content,
         tags: [{ name: 'archive_id', value: id }],

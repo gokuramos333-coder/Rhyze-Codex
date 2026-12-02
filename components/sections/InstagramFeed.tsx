@@ -64,8 +64,8 @@ export function InstagramFeedCTA() {
         <Button href={PROFILE_URL} size="lg">
           Follow @{HANDLE} ↗
         </Button>
-        <Button href="/join" size="lg" variant="outline">
-          Start $7 Trial
+        <Button href="/intro-offers" size="lg" variant="outline">
+          Start Your Intro Trial
         </Button>
       </div>
     </section>

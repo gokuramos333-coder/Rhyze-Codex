@@ -1,5 +1,7 @@
 'use server';
 import { discountCodeIsAmbiguous } from '@/lib/domain/discounts/namespace';
+import { startIntroCheckout } from '@/lib/payments/two-week-intro-checkout';
+import { isNewIntro } from '@/lib/domain/bookings/two-week-intro';
 import { runDiscountCheckout, DiscountCheckoutExpiryError } from '@/lib/domain/discounts/admission';
 import type Stripe from 'stripe';
 import { campaignCheckout, campaignValueQuote, ensureCampaignCoupon } from '@/lib/domain/discounts/campaign';
@@ -40,7 +42,6 @@ import {
 import { parseMembershipChangeRequest } from '@/lib/domain/memberships/change-request';
 import { queueEmail } from '@/lib/notifications/email-queue';
 import { membershipWaiverDestination } from '@/lib/domain/waivers/acceptance';
-import { parseTrialPolicyConsent } from '@/lib/domain/memberships/trial-policy-consent';
 import { checkoutPlanValue } from '@/lib/payments/checkout-attribution';
 import { recoveryForUser } from '@/lib/domain/memberships/somble-billing-recovery';
 import { startSombleRecoveryCheckout } from '@/lib/payments/somble-recovery-checkout';
@@ -173,7 +174,7 @@ export async function startCheckoutAction(formData: FormData) {
       isProductActiveInWindow(product)
     )
   );
-  if (!product || !productIsAvailable) {
+  if (!product || !productIsAvailable || product.kind === 'INTRO_TRIAL') {
     redirect('/member/membership?result=unavailable');
   }
   const recovery = recoveryForUser(user.id);
@@ -201,20 +202,8 @@ export async function startCheckoutAction(formData: FormData) {
     redirect(membershipWaiverDestination());
   }
 
-  if (product.kind === 'INTRO_TRIAL') {
-    try {
-      parseTrialPolicyConsent(formData.get('trialPolicyAccepted'));
-    } catch {
-      redirect('/member/membership?result=trial-policy');
-    }
-    const previousTrial = await prisma.membership.findFirst({
-      where: { userId: user.id, product: { kind: 'INTRO_TRIAL' } },
-      select: { id: true },
-    });
-    if (previousTrial) {
-      redirect('/member/membership?result=trial-ineligible');
-    }
-  }
+  const twoWeekIntro = isNewIntro(product.id);
+  if (twoWeekIntro && referralCodeInput) redirect('/member/membership?result=referral-ineligible');
   if (!stripeIsConfigured() || (product.billingInterval !== 'ONE_TIME' && !product.stripePriceId)) redirect('/member/membership?result=stripe');
 
   if (referralCodeInput && await discountCodeIsAmbiguous(referralCodeInput)) redirect('/member/membership?result=referral-invalid');
@@ -273,16 +262,12 @@ export async function startCheckoutAction(formData: FormData) {
     : referral && referralEligible
       ? referralDiscountCents(product.priceCents)
       : 0;
-  const trialPolicyConsent = product.kind === 'INTRO_TRIAL'
-    ? parseTrialPolicyConsent(formData.get('trialPolicyAccepted'))
-    : null;
   const purchaseData = {
       userId: user.id,
       productId: product.id,
       amountCents: product.priceCents - discountCents,
       discountCents,
       ...(campaign ? { discountCampaignId: campaign.id } : {}),
-      ...(trialPolicyConsent || {}),
   };
   const stripe = getStripe();
   const origin = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3001';
@@ -325,7 +310,7 @@ export async function startCheckoutAction(formData: FormData) {
       billing_address_collection: 'required',
       payment_intent_data: product.billingInterval === 'ONE_TIME'
         ? {
-            setup_future_usage: 'off_session',
+            ...(twoWeekIntro ? {} : { setup_future_usage: 'off_session' as const }),
             metadata: {
               purchaseId: purchase.id,
               productId: product.id,
@@ -354,12 +339,15 @@ export async function startCheckoutAction(formData: FormData) {
             userId: user.id,
           }),
       discounts: coupon ? [{ coupon: coupon.id }] : undefined,
-      success_url: product.kind === 'INTRO_TRIAL'
-        ? `${origin}/api/checkout/membership/success?session_id={CHECKOUT_SESSION_ID}&plan=${trackingPlan}`
-        : `${origin}/member/membership?result=success&plan=${trackingPlan}&session_id={CHECKOUT_SESSION_ID}`,
+      success_url: `${origin}/member/membership?result=success&plan=${trackingPlan}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/member/membership?result=cancelled&plan=${trackingPlan}`,
     };
   };
+  if (twoWeekIntro) {
+    const outcome = await startIntroCheckout({ stripe, userId: user.id, productId: product.id, amountCents: product.priceCents, build: buildParams })
+      .catch(() => ({ result: 'checkout-error' as const }));
+    redirect('url' in outcome ? outcome.url : '/member/membership?result=' + outcome.result);
+  }
   if (discountCents > 0 || campaign) {
     let url: string;
     try {

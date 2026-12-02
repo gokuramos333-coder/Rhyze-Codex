@@ -27,8 +27,8 @@ export function GiftCreditList({
     >
       <h3 className="font-display text-3xl">YOUR GIFT CREDITS</h3>
       <p className="mt-1 text-sm">
-        Separate from membership benefits. A class-or-event gift is one shared
-        credit and is included in the event-credit total.
+        Your gift credits have their own balances and expiration dates.
+        {gifts.some(a => giftCreditKind(a) === 'BOTH') && ' A class-or-event gift is one shared credit and is included in the event-credit total.'}
       </p>
       <div className="mt-3 grid gap-3">
         {gifts.map((a) => {
@@ -49,7 +49,7 @@ export function GiftCreditList({
                 {expired
                   ? 'Expired'
                   : balance > 0
-                    ? '1 available'
+                    ? `${balance} available`
                     : 'Used or reserved'}
               </p>
               <p className="mt-1">{giftCreditReason(a.entries)}</p>

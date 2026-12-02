@@ -9,7 +9,7 @@ describe('stored occurrence duration', () => {
   it.each([
     'app/book/[slug]/page.tsx', 'app/(portal)/member/page.tsx',
     'app/(portal)/member/bookings/page.tsx', 'app/(studio)/admin/classes/page.tsx',
-    'app/(portal)/member/bookings/actions.ts', 'app/(studio)/admin/schedule/[occurrenceId]/roster/actions.ts',
+    'lib/domain/bookings/member-booking-credits.ts', 'app/(studio)/admin/schedule/[occurrenceId]/roster/actions.ts',
     'components/sections/EventsPreview.tsx', 'app/(studio)/admin/events/page.tsx',
     'lib/domain/schedule/public-schedule-query.ts', 'app/events/[slug]/page.tsx', 'app/book/event/[slug]/page.tsx',
   ])('wires occurrence duration into %s', path => {

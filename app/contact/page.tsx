@@ -13,7 +13,8 @@ export const metadata: Metadata = {
     'Reach out to Rhyze Fitness, Lafayette, NJ. Membership questions, private events, press, or just to say hi.',
 };
 
-export default function ContactPage() {
+export default async function ContactPage({ searchParams }: { searchParams: Promise<{ call?: string }> }) {
+  const membershipCall = (await searchParams).call === 'membership';
   return (
     <main className="py-20">
       <section className="mx-auto max-w-4xl px-6 text-left md:text-center">
@@ -31,7 +32,7 @@ export default function ContactPage() {
         </p>
       </section>
 
-      <CallbackScheduler />
+      <CallbackScheduler kind={membershipCall ? 'membership' : 'general'} key={membershipCall ? 'membership' : 'general'} />
 
       <section className="mx-auto mt-16 max-w-7xl px-6">
         <div className="grid gap-10 lg:grid-cols-5">

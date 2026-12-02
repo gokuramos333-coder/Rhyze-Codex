@@ -1,7 +1,9 @@
 'use server';
-import { authorizeNativeEventAdmission, earnedEventCreditCovers } from '@/lib/payments/special-event-credit';
+import { authorizeNativeEventAdmission, singleEventCreditCovers } from '@/lib/payments/special-event-credit';
 import { specialEventIdentity, specialEventOfferMatches } from '@/lib/payments/black-friday-new-friend';
-import { giftCreditAllows } from '@/lib/domain/credits/gift-credit';
+import { bookableCreditStart, introAccountAllows, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
+import { activateIntroAccount } from '@/lib/domain/bookings/intro-entitlement';
+import { giftCreditAllowsOccurrence } from '@/lib/domain/credits/gift-credit';
 import { vipRenewalReservation, vipRenewalEntitlementInclude } from '@/lib/domain/bookings/vip-renewal-reservation';
 import { isOwnerUnlimitedAccess } from '@/lib/domain/credits/owner-unlimited-access';
 import { occurrenceDurationMinutes } from '@/lib/domain/schedule/occurrence-management';
@@ -125,7 +127,7 @@ export async function addMemberToClassAction(formData: FormData) {
     const accounts = await tx.creditAccount.findMany({
       where: {
         userId: member.id,
-        validFrom: { lte: new Date() },
+        AND: [bookableCreditStart(now)],
         OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }],
       },
       include: {
@@ -140,7 +142,7 @@ export async function addMemberToClassAction(formData: FormData) {
       orderBy: { createdAt: 'asc' },
     });
     const creditAccount = prioritizeMemberEventCredits(accounts, occurrence.template).find((account) => {
-      if (decemberOffer && !earnedEventCreditCovers(account, now, occurrence.startAt)) return false;
+      if (decemberOffer && !singleEventCreditCovers(account, now, occurrence.startAt)) return false;
       const productKind = currentCreditProduct(account)?.kind ?? null;
       const isEventCredit = eventCreditCanBook({
         label: account.label,
@@ -170,7 +172,8 @@ export async function addMemberToClassAction(formData: FormData) {
         validUntil: account.validUntil,
       });
       return (
-        giftCreditAllows(account, now, occurrence.startAt, occurrence.template.isEvent) &&
+        introAccountAllows(account, occurrence.startAt, occurrence.template.isEvent) &&
+          giftCreditAllowsOccurrence(account, now, occurrence.startAt, occurrence.template) &&
           productAllowsOccurrence &&
         validEventAccess &&
         creditAccountCanBook({ membershipStatus: account.sourcePurchase?.membership?.status ?? null }) &&
@@ -191,7 +194,7 @@ export async function addMemberToClassAction(formData: FormData) {
       : null;
     const policySnapshot = bookingPolicySnapshotWithAccess({
       currentSnapshot: { ...(renewal ? { vipRenewalReservation: renewal } : {}), creditAccountId: instructorAccess ? null : creditAccount?.id ?? null, ...(!instructorAccess ? classTicketPolicySnapshot(creditAccount?.sourcePurchase?.policyAcceptance) : {}) },
-      accessType: (instructorAccess || isOwnerUnlimitedAccess(creditAccount)) ? 'COMPLIMENTARY' : accessTypeForProductKind(accessProductKind),
+      accessType: (instructorAccess || isOwnerUnlimitedAccess(creditAccount)) ? 'COMPLIMENTARY' : isTwoWeekAccount(creditAccount) ? 'TWO_WEEK_INTRO' : accessTypeForProductKind(accessProductKind),
       accessProductKind,
     });
 
@@ -204,6 +207,7 @@ export async function addMemberToClassAction(formData: FormData) {
       update: { status: 'CONFIRMED', source: 'ADMIN_ADDED', cancelledAt: null, bookedAt: new Date(), policySnapshot },
       create: { occurrenceId, userId: member.id, source: 'ADMIN_ADDED', policySnapshot },
     });
+    if (!instructorAccess) await activateIntroAccount(tx, creditAccount, occurrence.startAt);
     await completeWaitlistBooking(tx, occurrenceId, member.id);
     if (!instructorAccess && creditAccount && !creditAccount.isUnlimited) {
       await tx.creditLedgerEntry.create({

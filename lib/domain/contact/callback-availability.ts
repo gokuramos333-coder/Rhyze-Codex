@@ -3,6 +3,10 @@ import { zonedLocalDateTimeToDate } from '@/lib/domain/schedule/recurrence-servi
 import { site } from '@/lib/site';
 
 export const CALLBACK_MINUTES = 15;
+export type CallbackKind = 'general' | 'membership';
+export function callbackMinutes(kind: CallbackKind = 'general') {
+  return kind === 'membership' ? 10 : CALLBACK_MINUTES;
+}
 export const CALLBACK_BUFFER_MINUTES = 15;
 export const CALLBACK_NOTICE_MINUTES = 60;
 export const CALLBACK_DAYS = 30;
@@ -50,7 +54,9 @@ export function buildCallbackAvailability(
   now: Date,
   studio: StudioInterval[],
   reserved: Interval[],
+  kind: CallbackKind = 'general',
 ): CallbackAvailability {
+  const durationMinutes = callbackMinutes(kind);
   const { firstDate } = callbackWindow(now);
   const blocked = [
     ...studio
@@ -80,11 +86,11 @@ export function buildCallbackAvailability(
     // Office hours never cross the overnight DST transition.
     for (
       let minute = 0;
-      minute + CALLBACK_MINUTES <= hours.closeMinute - openMinute;
+      minute + durationMinutes <= hours.closeMinute - openMinute;
       minute += CALLBACK_MINUTES
     ) {
       const start = opening + minute * MINUTE;
-      const end = start + CALLBACK_MINUTES * MINUTE;
+      const end = start + durationMinutes * MINUTE;
       if (
         start >= earliest &&
         !blocked.some((item) => start < item.end && end > item.start)
@@ -96,7 +102,7 @@ export function buildCallbackAvailability(
   });
   return {
     timezone: STUDIO_TIME_ZONE,
-    durationMinutes: CALLBACK_MINUTES,
+    durationMinutes,
     days,
   };
 }

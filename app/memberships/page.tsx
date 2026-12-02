@@ -45,6 +45,10 @@ export default async function MembershipsPage() {
       <div className="mx-auto max-w-7xl">
         <p className="text-xs font-black uppercase tracking-[0.3em] text-rhyze-coral">Memberships & passes</p>
         <h1 className="mt-4 font-display text-6xl tracking-wider md:text-8xl">PICK YOUR RHYTHM</h1>
+        <p className="mt-5 max-w-2xl text-rhyze-cream/80">
+          New to Rhyze? <Link className="text-rhyze-gold underline" href="/intro-offers">Start with an intro trial</Link>.
+          {' '}For help choosing a plan, <Link className="text-rhyze-gold underline" href="/contact?call=membership#callback">book a free 10-minute call with Melissa or Vanessa</Link>.
+        </p>
         {!stripeIsConfigured() && <p className="mt-6 border-l-4 border-rhyze-gold bg-white/5 p-4 text-sm">Online checkout is in preview mode. The studio can connect Stripe from deployment settings; plan browsing and account setup are ready now.</p>}
         <div className="mt-10 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
           {products.map((product) => {

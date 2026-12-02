@@ -7,6 +7,8 @@ import { ArrowLeft, ArrowRight, Check, Clock, Phone } from 'lucide-react';
 import { Input, Label, Textarea } from '@/components/ui/Input';
 import {
   callbackDateKey,
+  callbackMinutes,
+  type CallbackKind,
   type CallbackAvailability,
 } from '@/lib/domain/contact/callback-availability';
 import { STUDIO_TIME_ZONE } from '@/lib/config/studio';
@@ -38,7 +40,8 @@ function adjacentMonth(month: string, offset: number) {
   return date.toISOString().slice(0, 7);
 }
 
-export function CallbackScheduler() {
+export function CallbackScheduler({ kind = 'general' }: { kind?: CallbackKind }) {
+  const duration = callbackMinutes(kind);
   const [availability, setAvailability] = useState<CallbackAvailability | null>(
     null,
   );
@@ -65,7 +68,7 @@ export function CallbackScheduler() {
     setLoading(true);
     setLoadError(false);
     try {
-      const response = await fetch('/api/contact/callback', {
+      const response = await fetch(kind === 'membership' ? '/api/contact/callback?kind=membership' : '/api/contact/callback', {
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -88,7 +91,7 @@ export function CallbackScheduler() {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, []);
+  }, [kind]);
   useEffect(() => {
     void load();
     return () => fetchController.current?.abort();
@@ -103,6 +106,7 @@ export function CallbackScheduler() {
       return;
     const form = new FormData(event.currentTarget);
     const values = {
+      kind,
       startAt: slot,
       name: String(form.get('name') || ''),
       email: String(form.get('email') || ''),
@@ -178,14 +182,15 @@ export function CallbackScheduler() {
               LET&apos;S TALK <span className="rhyze-gradient-text">RHYZE</span>
             </h2>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-rhyze-cream/75">
-              New here? Pick a time for a friendly call about classes,
-              memberships, or your first visit. We&apos;ll call you.
+              {kind === 'membership'
+                ? 'Pick a time for Melissa or Vanessa to call you. Tell us your goals and we’ll help you choose a membership.'
+                : 'New here? Pick a time for a friendly call about classes, memberships, or your first visit. We’ll call you.'}
             </p>
           </div>
           <div className="flex gap-4 text-xs font-bold text-rhyze-cream/80">
             <span className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-rhyze-orange" />
-              15 minutes
+              {duration} minutes
             </span>
             <span className="flex items-center gap-2">
               <Phone className="h-4 w-4 text-rhyze-orange" />
@@ -207,7 +212,7 @@ export function CallbackScheduler() {
             </h3>
             <p className="mt-3 text-lg text-rhyze-gold">
               {dayLabel(callbackDateKey(new Date(saved.startAt)))} at{' '}
-              {timeLabel(saved.startAt)} Eastern · 15 minutes
+              {timeLabel(saved.startAt)} Eastern · {duration} minutes
             </p>
             <p className="mt-4 max-w-2xl text-rhyze-cream/80">
               {saved.notification === 'sent'
@@ -399,7 +404,7 @@ export function CallbackScheduler() {
                   <>
                     <p className="font-bold text-rhyze-gold">{dayLabel(day)}</p>
                     <p className="mt-1">
-                      {timeLabel(slot)} Eastern · 15 minutes
+                      {timeLabel(slot)} Eastern · {duration} minutes
                     </p>
                   </>
                 ) : (

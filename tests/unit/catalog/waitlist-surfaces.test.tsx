@@ -3,7 +3,7 @@ import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ template: vi.fn(), templates: vi.fn(), occurrence: vi.fn() }));
-vi.mock('@/lib/db/prisma', () => ({ prisma: { classTemplate: { findFirst: mocks.template, findMany: mocks.templates }, classOccurrence: { findUnique: mocks.occurrence }, waiverVersion: { findFirst: async()=>({ id:'waiver' }) }, waiverAcceptance: { findUnique: async()=>({ id:'acceptance' }) } } }));
+vi.mock('@/lib/db/prisma', () => ({ prisma: { creditAccount: { findFirst: async () => null }, classTemplate: { findFirst: mocks.template, findMany: mocks.templates }, classOccurrence: { findUnique: mocks.occurrence }, waiverVersion: { findFirst: async()=>({ id:'waiver' }) }, waiverAcceptance: { findUnique: async()=>({ id:'acceptance' }) } } }));
 vi.mock('@/lib/auth/session', () => ({ requireArea: async()=>({ id:'member' }) }));
 vi.mock('@/app/(portal)/member/bookings/actions', () => ({ bookOccurrenceAction: async()=>{} }));
 vi.mock('next/navigation', () => ({ notFound: ()=>{throw Error('not found');} }));

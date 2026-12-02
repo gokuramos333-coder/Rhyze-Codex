@@ -1,3 +1,4 @@
+import { bookableCreditStart, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
 import Link from 'next/link';
 import { occurrenceDurationMinutes, occurrenceInstructorName, occurrenceTitle } from '@/lib/domain/schedule/occurrence-management';
 import { currentCreditProduct } from '@/lib/domain/credits/current-credit-product';
@@ -32,7 +33,7 @@ export default async function MemberHomePage() {
     prisma.creditAccount.findMany({
       where: {
         userId: user.id,
-        validFrom: { lte: now },
+        AND: [bookableCreditStart(now)],
         OR: [{ validUntil: null }, { validUntil: { gt: now } }],
       },
       include: {
@@ -82,6 +83,7 @@ export default async function MemberHomePage() {
   );
   const creditBalances = availableCreditSummary(credits
     .filter((account) => {
+      if (isTwoWeekAccount(account) && (account.sourcePurchase?.status !== 'PAID' || account.sourcePurchase?.refundedAmountCents)) return false;
       const membership = account.sourcePurchase?.membership;
       if (
         account.sourcePurchase?.product.kind === 'INTRO_TRIAL' &&

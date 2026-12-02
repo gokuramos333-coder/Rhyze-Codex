@@ -1,3 +1,5 @@
+import { giftCreditAllowsOccurrence } from '@/lib/domain/credits/gift-credit';
+import { bookableCreditStart, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
 import { paidEventDisplayCounts } from '@/lib/domain/bookings/paid-event-display';
 import { bookingAvailability } from '@/lib/catalog/booking-availability';
 import { occurrenceDurationMinutes } from '@/lib/domain/schedule/occurrence-management';
@@ -126,7 +128,7 @@ export default async function BookingPage(
       ? prisma.creditAccount.findMany({
           where: {
             userId: session.user.id,
-            validFrom: { lte: now },
+            AND: [bookableCreditStart(now)],
             OR: [{ validUntil: null }, { validUntil: { gt: now } }],
           },
           include: {
@@ -151,7 +153,7 @@ export default async function BookingPage(
           isEvent: occurrence.template.isEvent,
           durationMinutes: occurrenceDurationMinutes(occurrence),
         });
-        return currentUser?.status === 'ACTIVE' && productAllowsOccurrence &&
+        return giftCreditAllowsOccurrence(account, now, occurrence.startAt, occurrence.template) && introAccountAllows(account, occurrence.startAt, occurrence.template.isEvent) && currentUser?.status === 'ACTIVE' && productAllowsOccurrence &&
           creditAccountCanBook({ membershipStatus: account.sourcePurchase?.membership?.status ?? null }) &&
           vipCreditAccountCanBook({ account, memberships: currentUser.memberships, now, occurrenceStartsAt: occurrence.startAt }) &&
           (productKind !== 'INTRO_TRIAL' || trialAccess) && (productKind !== 'DROP_IN' || standardSingleClassCreditCanBook({
@@ -250,16 +252,12 @@ export default async function BookingPage(
       ? memberBookingDestination
       : `/sign-in?callbackUrl=${encodeURIComponent(memberBookingDestination)}`
     : bookingHref;
-  const introProduct = bookingProducts.find(
-    (product) => product.kind === 'INTRO_TRIAL',
-  );
   const singleClassProduct = bookingProducts.find(
     (product) => product.kind === 'DROP_IN',
   );
   const occurrenceTicketDestination = occurrence && typeof occurrence.priceCents === 'number' && occurrence.priceCents !== singleClassProduct?.priceCents
     ? `/member/class-checkout?occurrence=${encodeURIComponent(occurrence.id)}`
     : null;
-  const introPrice = introProduct?.priceCents ?? 700;
   const singleClassPrice =
     occurrence?.priceCents ?? singleClassProduct?.priceCents ?? 2500;
 
@@ -491,7 +489,7 @@ export default async function BookingPage(
             )}
 
             {!activeMembership && !memberClassEvent && <Link
-              href={purchaseHref(introProduct?.id)}
+              href="/intro-offers"
               className="focus-ring block rounded-2xl border border-rhyze-gold/45 bg-rhyze-gold/10 p-4 transition hover:border-rhyze-gold hover:bg-rhyze-gold/20"
             >
               <p className="text-[0.65rem] font-black uppercase tracking-[0.25em] text-rhyze-gold">
@@ -500,14 +498,14 @@ export default async function BookingPage(
               <div className="mt-1 flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-display text-2xl tracking-wider">
-                    Intro Offer 7-Days
+                    Two-week intro offers
                   </h3>
                   <p className="mt-1 text-sm text-rhyze-cream/60">
-                    Unlimited standard classes for seven days.
+                    Three standard classes for $39 or unlimited standard classes for $69.
                   </p>
                 </div>
                 <span className="font-display text-3xl text-rhyze-gold">
-                  ${(introPrice / 100).toFixed(0)}
+                  From $39
                 </span>
               </div>
             </Link>}

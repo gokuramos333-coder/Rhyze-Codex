@@ -180,7 +180,7 @@ export default async function EventBookingPage(
           {!soldOut && (
             <p className="mt-4 text-sm text-rhyze-cream/75">
               {specialTicketSalesEnabled
-                ? 'An eligible VIP event credit covers one ticket. Regular class credits don’t apply.'
+                ? 'One gift certificate event credit or eligible VIP event credit covers your admission.'
                 : vipEventAccessCopy(occurrence?.startAt)}
             </p>
           )}
@@ -197,7 +197,7 @@ export default async function EventBookingPage(
               href={`/member/bookings/new?occurrence=${encodeURIComponent(occurrence.id)}`}
               className="focus-ring mt-3 flex min-h-12 w-full items-center justify-center rounded-full border border-rhyze-gold px-5 text-center text-xs font-black uppercase tracking-widest text-rhyze-gold hover:bg-rhyze-gold hover:text-rhyze-black"
             >
-              Use VIP access or an event credit
+              Use a gift certificate, VIP access or an event credit
             </Link>
           )}
         </aside>

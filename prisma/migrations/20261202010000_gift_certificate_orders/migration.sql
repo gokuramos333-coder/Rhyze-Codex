@@ -1,0 +1,30 @@
+CREATE TABLE "GiftCertificateOrder" (
+  "id" TEXT PRIMARY KEY,
+  "requestKey" TEXT NOT NULL UNIQUE,
+  "packageId" TEXT NOT NULL,
+  "amountCents" INTEGER NOT NULL CHECK ("amountCents" > 0),
+  "classCount" INTEGER NOT NULL CHECK ("classCount" >= 0),
+  "eventCount" INTEGER NOT NULL CHECK ("eventCount" >= 0),
+  "months" INTEGER NOT NULL CHECK ("months" > 0),
+  "buyerName" TEXT NOT NULL,
+  "buyerEmail" TEXT NOT NULL,
+  "buyerPhone" TEXT NOT NULL,
+  "recipientName" TEXT NOT NULL,
+  "recipientPhone" TEXT NOT NULL,
+  "delivery" TEXT NOT NULL CHECK ("delivery" IN ('email','buyer','recipient')),
+  "street" TEXT, "city" TEXT, "state" TEXT, "zip" TEXT,
+  "status" TEXT NOT NULL DEFAULT 'PENDING' CHECK ("status" IN ('PENDING','PAID','HOLD')),
+  "stripeSessionId" TEXT UNIQUE,
+  "stripePaymentIntentId" TEXT UNIQUE,
+  "paidAt" TIMESTAMP(3), "claimBy" TIMESTAMP(3),
+  "redeemCodeHash" TEXT UNIQUE, "downloadTokenHash" TEXT UNIQUE,
+  "claimedAt" TIMESTAMP(3), "claimedById" TEXT REFERENCES "User"("id") ON DELETE RESTRICT,
+  "studioCreditCents" INTEGER NOT NULL DEFAULT 0 CHECK ("studioCreditCents" BETWEEN 0 AND "amountCents"),
+  "mailedAt" TIMESTAMP(3), "mailedById" TEXT REFERENCES "User"("id") ON DELETE RESTRICT,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL,
+  CHECK (("claimedAt" IS NULL) = ("claimedById" IS NULL)),
+  CHECK ("delivery" = 'email' OR ("street" IS NOT NULL AND "city" IS NOT NULL AND "state" IS NOT NULL AND "zip" IS NOT NULL))
+);
+CREATE INDEX "GiftCertificateOrder_status_delivery_mailedAt_idx" ON "GiftCertificateOrder"("status", "delivery", "mailedAt");
+CREATE INDEX "GiftCertificateOrder_claimedById_idx" ON "GiftCertificateOrder"("claimedById");

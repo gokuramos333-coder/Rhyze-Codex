@@ -29,6 +29,15 @@ import {
 import { prisma } from '@/lib/db/prisma';
 import { queueEmail } from '@/lib/notifications/email-queue';
 
+function authErrorUrl(page: 'sign-in' | 'sign-up', error: string, form: FormData) {
+  const params = new URLSearchParams({ error });
+  const target = form.get('callbackUrl');
+  if (typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !target.includes('\\')) {
+    params.set('callbackUrl', target);
+  }
+  return '/' + page + '?' + params;
+}
+
 export async function signInAction(formData: FormData): Promise<void> {
   const parsed = signInSchema.safeParse({
     email: formData.get('email'),
@@ -37,7 +46,7 @@ export async function signInAction(formData: FormData): Promise<void> {
   });
 
   if (!parsed.success) {
-    redirect('/sign-in?error=invalid');
+    redirect(authErrorUrl('sign-in', 'invalid', formData));
   }
 
   try {
@@ -52,7 +61,7 @@ export async function signInAction(formData: FormData): Promise<void> {
     });
   } catch (error) {
     if (error instanceof AuthError) {
-      redirect('/sign-in?error=credentials');
+      redirect(authErrorUrl('sign-in', 'credentials', formData));
     }
     throw error;
   }
@@ -62,7 +71,7 @@ export async function signUpAction(formData: FormData): Promise<void> {
   const parsed = signUpSchema.safeParse(signUpInputFromFormData(formData));
 
   if (!parsed.success) {
-    redirect('/sign-up?error=invalid');
+    redirect(authErrorUrl('sign-up', 'invalid', formData));
   }
 
   try {
@@ -71,7 +80,7 @@ export async function signUpAction(formData: FormData): Promise<void> {
       select: { id: true },
       orderBy: { effectiveAt: 'desc' },
     });
-    if (!activeWaiver) redirect('/sign-up?error=agreement');
+    if (!activeWaiver) redirect(authErrorUrl('sign-up', 'agreement', formData));
     const requestHeaders = await headers();
     const forwardedFor = requestHeaders.get('x-forwarded-for');
     const account = await createAccount(
@@ -110,13 +119,13 @@ export async function signUpAction(formData: FormData): Promise<void> {
     });
   } catch (error) {
     if (error instanceof AccountConflictError) {
-      redirect('/sign-up?error=exists');
+      redirect(authErrorUrl('sign-up', 'exists', formData));
     }
     if (error instanceof InvalidPasswordError) {
-      redirect('/sign-up?error=password');
+      redirect(authErrorUrl('sign-up', 'password', formData));
     }
     if (error instanceof AgreementRequiredError) {
-      redirect('/sign-up?error=agreement');
+      redirect(authErrorUrl('sign-up', 'agreement', formData));
     }
     throw error;
   }

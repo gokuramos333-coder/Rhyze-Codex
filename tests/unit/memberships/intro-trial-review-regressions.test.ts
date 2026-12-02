@@ -283,6 +283,11 @@ describe('intro trial review regressions', () => {
 
   it('still permits the initial Sales grant for an unmatched payment without an existing purchase', async () => {
     const f = fixture();
+    vi.spyOn(Date, 'now').mockReturnValue(+new Date('2026-12-03T12:00:00Z'));
+    for (const table of ['sombleClientProfile', 'sombleTransaction', 'commerceOrder', 'membership', 'purchase', 'attendanceRecord', 'booking']) {
+      f.tx[table] = { ...f.tx[table], findFirst: async () => null };
+    }
+    f.tx.$executeRaw = vi.fn();
     f.tx.user.findFirst = async () => f.purchase.user;
     f.tx.product = { findFirst: async () => f.membership.product };
     f.tx.purchase.findUnique = async () => null;

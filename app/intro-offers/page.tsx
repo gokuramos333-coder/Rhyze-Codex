@@ -1,7 +1,9 @@
+import { auth } from '@/auth';
 import { IntroOffers } from '@/components/holiday-offers/IntroOffers';
 
-export const metadata = { title: 'Intro Offers', robots: { index: false } };
+export const metadata = { title: 'Intro Offers' };
 
-export default function IntroOffersPage() {
-  return <IntroOffers />;
+export default async function IntroOffersPage() {
+  const session = await auth();
+  return <IntroOffers signedIn={Boolean(session?.user?.id)} />;
 }

@@ -1,16 +1,18 @@
+import { INTRO_ACCOUNT_PREFIX } from '@/lib/domain/bookings/two-week-intro';
 import type { Prisma } from '@prisma/client';
 import { OWNER_UNLIMITED_PREFIX } from '@/lib/domain/credits/owner-unlimited-access';
 import { GIFT_CREDIT_PREFIX } from '@/lib/domain/credits/gift-credit';
 export const transferCreditAccountsInclude = {
   where: {
-    sourcePurchaseId: null,
     OR: [
-      { id: { startsWith: OWNER_UNLIMITED_PREFIX }, isUnlimited: true },
-      { id: { startsWith: GIFT_CREDIT_PREFIX }, isUnlimited: false },
+      { id: { startsWith: INTRO_ACCOUNT_PREFIX } },
+      { sourcePurchaseId: null, id: { startsWith: OWNER_UNLIMITED_PREFIX }, isUnlimited: true },
+      { sourcePurchaseId: null, id: { startsWith: GIFT_CREDIT_PREFIX }, isUnlimited: false },
     ],
   },
   select: {
     id: true,
+    sourcePurchase: { select: { status: true, refundedAmountCents: true } },
     label: true,
     validFrom: true,
     validUntil: true,

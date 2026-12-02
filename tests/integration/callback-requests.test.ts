@@ -94,6 +94,17 @@ describe.skipIf(!url)(
       });
       await db.$disconnect();
     });
+    it('reserves ten minutes for a membership call and copies both founders', async () => {
+      const request = input({kind: 'membership'});
+      const saved = await reserveCallback(db, request, null, now);
+      expect(+saved.endAt - +saved.startAt).toBe(10 * 60_000);
+      const email = await db.emailMessage.findUniqueOrThrow({where: {id: saved.emailMessageId}});
+      expect(email.to).toBe(site.emails.melissa);
+      expect(email.cc).toEqual([site.emails.vanessa]);
+      expect(email.textBody).toContain('10-minute membership call');
+      await expect(reserveCallback(db, {...request, kind: 'general'}, null, now)).rejects.toThrow('request_conflict');
+      expect((await getCallbackAvailability(db, now, 'general')).days.flatMap(d => d.slots)).not.toContain(request.startAt);
+    });
     it('saves the request and a complete management email together, never emailing the visitor', async () => {
       const result = await reserveCallback(db, input(), 'hashed-client', now);
       const email = await db.emailMessage.findUniqueOrThrow({

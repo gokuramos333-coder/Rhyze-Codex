@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 
 export function FinalCTA() {
@@ -25,6 +26,12 @@ export function FinalCTA() {
           >
             Start Your Intro Trial →
           </Button>
+          <p className="mt-6 text-rhyze-black">
+            Have a question about memberships?{' '}
+            <Link className="focus-ring font-bold underline underline-offset-4" href="/contact?call=membership#callback">
+              Book a free 10-minute call with Melissa or Vanessa.
+            </Link>
+          </p>
         </div>
       </div>
     </section>

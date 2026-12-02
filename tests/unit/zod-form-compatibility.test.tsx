@@ -8,13 +8,15 @@ import { signUpSchema, accountClaimSchema } from '@/lib/validation/auth';
 
 afterEach(cleanup);
 
-it.each([
-  ['contact', ContactForm, 'Please share your name'],
-  ['join', JoinForm, 'Please agree to the waiver to continue'],
-] as const)('renders %s validation errors without rejecting the resolver promise', async (_name, Form, message) => {
-  const { container } = render(<Form />);
+it('renders contact validation errors without rejecting the resolver promise', async () => {
+  const { container } = render(<ContactForm />);
   fireEvent.submit(container.querySelector('form')!);
-  expect(await screen.findByText(message)).toBeTruthy();
+  expect(await screen.findByText('Please share your name')).toBeTruthy();
+});
+
+it('routes new clients to the two intro offers', () => {
+  render(<JoinForm />);
+  expect(screen.getByRole('link', { name: /Start Your Intro Trial/i }).getAttribute('href')).toBe('/intro-offers');
 });
 
 it.each([

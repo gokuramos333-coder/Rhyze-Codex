@@ -244,6 +244,8 @@ model User {
   waitlistEntries          WaitlistEntry[]
   attendanceRecords        AttendanceRecord[]          @relation("AttendanceMember")
   attendanceMarked         AttendanceRecord[]          @relation("AttendanceMarker")
+  claimedGiftCertificates  GiftCertificateOrder[] @relation("GiftCertificateClaim")
+  mailedGiftCertificates   GiftCertificateOrder[] @relation("GiftCertificateMail")
   creditAccounts           CreditAccount[]
   purchases                Purchase[]
   memberships              Membership[]
@@ -1565,4 +1567,44 @@ model NewsletterSettings {
   opensSupported  Boolean  @default(false)
   clicksSupported Boolean  @default(false)
   updatedAt       DateTime @updatedAt
+}
+
+model GiftCertificateOrder {
+  id                    String    @id @default(cuid())
+  requestKey            String    @unique
+  packageId             String
+  amountCents           Int
+  classCount            Int
+  eventCount            Int
+  months                Int
+  buyerName             String
+  buyerEmail            String
+  buyerPhone            String
+  recipientName         String
+  recipientPhone        String
+  delivery              String
+  street                String?
+  city                  String?
+  state                 String?
+  zip                   String?
+  status                String    @default("PENDING")
+  stripeSessionId       String?   @unique
+  stripePaymentIntentId String?   @unique
+  paidAt                DateTime?
+  claimBy               DateTime?
+  redeemCodeHash        String?   @unique
+  downloadTokenHash     String?   @unique
+  claimedAt             DateTime?
+  claimedById           String?
+  studioCreditCents     Int       @default(0)
+  mailedAt              DateTime?
+  mailedById            String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  claimedBy User? @relation("GiftCertificateClaim", fields: [claimedById], references: [id], onDelete: Restrict)
+  mailedBy User? @relation("GiftCertificateMail", fields: [mailedById], references: [id], onDelete: Restrict)
+
+  @@index([status, delivery, mailedAt])
+  @@index([claimedById])
 }

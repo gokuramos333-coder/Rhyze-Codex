@@ -1,3 +1,10 @@
+import { INTRO_ACCOUNT_PREFIX, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
+import { eligibleMemberBookingCredits, memberTrialForBooking } from '@/lib/domain/bookings/member-booking-credits';
+import { vipRenewalEntitlementInclude } from '@/lib/domain/bookings/vip-renewal-reservation';
+import { instructorStandardClassAccess } from '@/lib/domain/bookings/booking-rules';
+import { BIRTHDAY_CLASS_PREFIX, isSelectableGiftAccount } from '@/lib/domain/credits/gift-credit';
+import { availableMembershipCredits } from '@/lib/domain/credits/membership-renewal';
+import { currentCreditProduct } from '@/lib/domain/credits/current-credit-product';
 import { specialEventOfferMatches } from '@/lib/payments/black-friday-new-friend';
 import { occurrenceInstructorName, occurrenceTitle } from '@/lib/domain/schedule/occurrence-management';
 import { isNovember2026EventDate, vipEventAccessCopy } from '@/lib/domain/credits/november-vip-policy';
@@ -46,6 +53,22 @@ export default async function NewBookingPage(
     : null;
   const missingWaiver = !activeWaiver || !waiverAcceptance;
 
+  const now = new Date();
+  const offerAccount = !missingWaiver && !availability.soldOut ? await prisma.creditAccount.findFirst({
+    where: { userId: user.id, OR: [
+      { id: { startsWith: `gift-credit:${occurrence.template.isEvent ? 'EVENT' : 'CLASS'}:sold:` }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } },
+      ...(isMemberClassEvent(occurrence.template) ? [{ id: { startsWith: 'gift-credit:EVENT:sold:' }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } }] : []),
+      ...(!occurrence.template.isEvent ? [{ id: { startsWith: BIRTHDAY_CLASS_PREFIX }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } }] : []),
+      { id: { startsWith: INTRO_ACCOUNT_PREFIX }, OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
+    ] }, select: { id: true },
+  }) : null;
+  const member = offerAccount ? await prisma.user.findUnique({
+    where: { id: user.id }, include: { instructorProfile: true, memberships: { include: vipRenewalEntitlementInclude } },
+  }) : null;
+  const { trialAccess } = member ? await memberTrialForBooking(prisma, user.id, occurrence, now) : { trialAccess: null };
+  const credits = member ? await eligibleMemberBookingCredits(prisma, user.id, occurrence, now, member.memberships, specialEvent, trialAccess?.allowed === true) : [];
+  const instructorAccess = instructorStandardClassAccess({ user: member, isEvent: occurrence.template.isEvent });
+
   return (
     <>
       <p className="flex flex-wrap items-center gap-2 text-xs font-black uppercase tracking-[0.3em] text-rhyze-coral">{availability.soldOut ? 'Join waiting list' : 'Confirm booking'} {isPublicEvent(occurrence.template) && <EventBadge />}</p>
@@ -58,7 +81,7 @@ export default async function NewBookingPage(
         {occurrence.template.isEvent && !specialEvent && isNovember2026EventDate(occurrence.startAt) && (
           <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold text-rhyze-black/65">{vipEventAccessCopy(occurrence.startAt)}</p>
         )}
-        {specialEvent && <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold">This paid event accepts one available VIP event credit. Regular class credits and VIP unlimited class access do not apply. Your event credit must be valid for this date.</p>}
+        {specialEvent && <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold">One gift certificate event credit or eligible VIP event credit covers your admission. Your credit must be valid on the event date.</p>}
         {occurrence.template.isEvent && !specialEvent && (
           <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold text-rhyze-black/65">
             Cancellation-issued event credits can be used for specialty events or standard classes and expire 30 days after the cancellation that issued them.
@@ -91,7 +114,22 @@ export default async function NewBookingPage(
         )}
         {!missingWaiver ? (
           <form action={bookOccurrenceAction}>
+            {credits.some(isTwoWeekAccount) && <p className="mt-3 text-sm">Your intro runs for 14 days from the date of your first booked class. Cancel more than two hours before class to get your reserved credit back. A late cancellation or no-show uses a class on the three-class intro.</p>}
             <input type="hidden" name="occurrenceId" value={occurrence.id} />
+            {credits.some(isSelectableGiftAccount) && (
+              <fieldset className="mt-5 grid gap-2 border-l-4 border-rhyze-gold px-4">
+                <legend className="font-bold">Choose the balance for this booking</legend>
+                {instructorAccess && <label><input type="radio" name="creditAccountId" value="" defaultChecked /> Instructor access</label>}
+                {credits.map((credit, index) => {
+                  const quantity = availableMembershipCredits({ entries: credit.entries, includedCredits: currentCreditProduct(credit)?.includedCredits ?? null });
+                  return <label key={credit.id} className="flex items-start gap-2">
+                    <input className="mt-1" type="radio" name="creditAccountId" value={credit.id} defaultChecked={!instructorAccess && index === 0} />
+                    <span>{credit.label} · {credit.isUnlimited ? 'Unlimited' : `${quantity} available`}
+                      {credit.validUntil && ` · through ${new Date(+credit.validUntil - 1).toLocaleDateString('en-US', { timeZone: 'America/New_York' })}`}</span>
+                  </label>;
+                })}
+              </fieldset>
+            )}
             <button disabled={availability.soldOut && availability.waitlistFull} className="mt-6 bg-rhyze-gradient px-6 py-4 text-xs font-black uppercase tracking-widest disabled:opacity-50">{availability.soldOut ? availability.waitlistFull ? 'Waiting list full' : 'Join waiting list' : 'Confirm my place'}</button>
           </form>
         ) : (

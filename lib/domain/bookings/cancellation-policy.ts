@@ -1,5 +1,6 @@
 export type BookingAccessType =
   | 'STANDARD'
+  | 'TWO_WEEK_INTRO'
   | 'INTRO_TRIAL'
   | 'VIP'
   | 'COMPLIMENTARY';
@@ -40,6 +41,18 @@ export function cancellationPolicyDecision(input: {
   hasReservedCredit: boolean;
 }): CancellationPolicyDecision {
   const window = cancellationWindow(input.startAt, input.requestedAt);
+
+  if (input.accessType === 'TWO_WEEK_INTRO') {
+    const late = window === 'LATE';
+    return {
+      window, action: 'CANCEL', status: late ? 'LATE_CANCELLED' : 'CANCELLED',
+      feeCents: 0, restoreCredit: !late && input.hasReservedCredit,
+      message: late && input.hasReservedCredit
+        ? 'This class starts within two hours. Cancelling uses one of your three classes.'
+        : !late && input.hasReservedCredit ? 'Your reserved intro class will be returned.' : 'You can cancel this intro booking without a fee.',
+      confirmLabel: 'Cancel booking',
+    };
+  }
 
   if (input.isEvent) {
     if (window === 'ADVANCE') {

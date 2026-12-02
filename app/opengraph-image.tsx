@@ -71,7 +71,7 @@ export default async function OGImage() {
             letterSpacing: '0.05em',
           }}
         >
-          Start your $7 trial →
+          Start your intro trial →
         </div>
       </div>
     ),

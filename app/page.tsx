@@ -4,7 +4,6 @@ import { WelcomeCopy } from '@/components/sections/WelcomeCopy';
 import { ThreePillars } from '@/components/sections/ThreePillars';
 import { SchedulePreview } from '@/components/sections/SchedulePreview';
 import { EventsPreview } from '@/components/sections/EventsPreview';
-import { PricingTeaser } from '@/components/sections/PricingTeaser';
 import { FoundersStrip } from '@/components/sections/FoundersStrip';
 import { LocationBlock } from '@/components/sections/LocationBlock';
 import { FinalCTA } from '@/components/sections/FinalCTA';
@@ -23,7 +22,6 @@ export default function HomePage() {
       <SchedulePreview />
       <EventsPreview />
       <MembershipFreedomStrip />
-      <PricingTeaser />
       <FoundersStrip />
       <LocationBlock />
       <FinalCTA />

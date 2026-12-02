@@ -13,6 +13,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     '/gallery',
     '/contact',
     '/join',
+    '/memberships',
+    '/intro-offers',
+    '/gift-certificates',
     '/sign-in',
     '/policies',
   ].map((path) => ({

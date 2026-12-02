@@ -1,3 +1,4 @@
+import { reconcileGiftAdjustment } from '@/lib/gift-certificates/fulfillment';
 import { assertEventCapture } from './event-capture-evidence';
 import { specialEventIdentity } from './black-friday-new-friend';
 import { financialLock, financialLedgerLock } from '@/lib/payments/refund-review';
@@ -348,7 +349,7 @@ export async function syncRecentStripePaymentRecords(
     const sessionOwner = checkoutSession?.metadata?.userId || null;
     const ownerConflict = Boolean(chargeOwner && sessionOwner && chargeOwner !== sessionOwner);
     const metadataOwner = sessionOwner || chargeOwner;
-    const hasOwnershipMetadata = [charge.metadata, checkoutSession?.metadata].some(metadata => metadata?.userId || metadata?.purchaseId || metadata?.commerceOrderId || metadata?.membershipId);
+    const hasOwnershipMetadata = [charge.metadata, checkoutSession?.metadata].some(metadata => metadata?.giftCertificateOrderId || metadata?.userId || metadata?.purchaseId || metadata?.commerceOrderId || metadata?.membershipId);
     const user = hasExistingOwnership || ownerConflict ? null : metadataOwner
       ? await prisma.user.findFirst({ where: { id: metadataOwner }, select: { id: true } })
       : !hasOwnershipMetadata && customerEmail
@@ -371,6 +372,14 @@ export async function syncRecentStripePaymentRecords(
     const applied = await prisma.$transaction(async tx => {
       await financialLock(tx, existingPaymentRecord?.bookingId ?? null, paymentIntentId);
       const current = existingPaymentRecord ? await financialLedgerLock(tx,existingPaymentRecord.id) : await tx.paymentRecord.findUnique({where:{stripePaymentIntentId:paymentIntentId}});
+      if (charge.metadata?.giftCertificateOrderId || checkoutSession?.metadata?.giftCertificateOrderId) {
+        // The verified receipt carries the actual disposition: charge.disputed remains
+        // true even after a merchant wins. Signed and reconciled terminal evidence wins.
+        if (await reconcileGiftAdjustment(tx,paymentIntentId,true)) {
+          if (current) await tx.paymentRecord.update({where:{id:current.id},data:{receiptUrl:charge.receipt_url || current.receiptUrl}});
+          return true;
+        }
+      }
       if(current && (current.refundedAmountCents > charge.amount_refunded || (current.status === 'DISPUTED' && status !== 'DISPUTED'))) return false;
     // The dispatcher validates the original event row under the checkout fence.
     // Rewriting its session or charge terms here would erase an ownership conflict.

@@ -85,8 +85,8 @@ export default function JoinPage() {
           for any questions, events, packages, or anything else not listed here.
         </p>
         <div className="mt-8 flex justify-center gap-3">
-          <Button href="/contact" size="lg" variant="outline">
-            Contact Us
+          <Button href="/contact?call=membership#callback" size="lg" variant="outline">
+            Book a 10-minute call with Melissa or Vanessa
           </Button>
           <Button href="/policies" size="lg" variant="ghost">
             Studio Policies

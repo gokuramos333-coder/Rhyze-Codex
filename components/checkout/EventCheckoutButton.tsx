@@ -104,13 +104,13 @@ export function EventCheckoutButton({
             <select value={ticketType} onChange={(event) => { setTicketType(event.target.value); setError(''); }} className={ticketField}>
               <option value="SINGLE">One person — ${offer.singlePriceCents / 100}</option>
               <option value="PAIR">Me + a {offer.requiresFirstVisit ? 'NEW ' : ''}friend — ${offer.pairPriceCents / 100} total</option>
-              <option value="CREDIT">Use my VIP event credit</option>
+              <option value="CREDIT">Use my gift or VIP event credit</option>
             </select>
           </label>
           <p role="status" aria-live="polite" className="font-display text-3xl tracking-wide text-rhyze-gold">
             {ticketType === 'PAIR'
               ? `${useEventCredit && vipPairCash ? `One VIP event credit + $${vipPairCash / 100}` : `$${offer.pairPriceCents / 100} total`} · 2 spots`
-              : ticketType === 'CREDIT' ? 'One VIP event credit · 1 spot' : `$${offer.singlePriceCents / 100} total · 1 spot`}
+              : ticketType === 'CREDIT' ? 'One event credit · 1 spot' : `$${offer.singlePriceCents / 100} total · 1 spot`}
           </p>
           {ticketType === 'PAIR' && (
             <>
@@ -162,7 +162,7 @@ export function EventCheckoutButton({
         </div>
       )}
       {offer && ticketType === 'CREDIT' && !soldOut ? (
-        <Link href={bookingHref} className={primaryButton}>Continue with VIP event credit</Link>
+        <Link href={bookingHref} className={primaryButton}>Continue with event credit</Link>
       ) : (
         <button type="button" onClick={beginCheckout} disabled={loading || (soldOut && waitlistFull)} className={primaryButton}>
           {loading ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <ArrowRight className="h-5 w-5" aria-hidden />}

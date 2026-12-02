@@ -1,3 +1,6 @@
+import { flyerGrantCutoff } from '@/lib/domain/bookings/two-week-intro';
+import { hasPriorStudioAccess, introClientAccounts, pendingIntro } from '@/lib/domain/bookings/intro-entitlement';
+import { lockMembershipEntitlements } from '@/lib/domain/credits/entitlement-lock';
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 const INTRO_TRIAL_DAYS = 7;
@@ -45,7 +48,7 @@ export async function linkStripePaymentRecordToMember(
     if (payment.purchaseId || payment.membershipId) {
       return { ok: false as const, reason: 'intro-trial-already-granted' as const };
     }
-    if (payment.amountCents !== 700) {
+    if (payment.amountCents !== 700 || payment.currency !== 'usd' || payment.status !== 'SUCCEEDED' || payment.refundedAmountCents > 0) {
       return { ok: false as const, reason: 'intro-payment-amount' as const };
     }
     const product = await tx.product.findFirst({
@@ -70,6 +73,12 @@ export async function linkStripePaymentRecordToMember(
       if (!fresh || fresh.membership || fresh.refundedAmountCents > 0 || ['REFUNDED', 'PARTIALLY_REFUNDED'].includes(fresh.status)) {
         return { ok: false as const, reason: 'intro-trial-already-granted' as const };
       }
+    }
+    if (Date.now() >= +flyerGrantCutoff) return { ok: false as const, reason: 'intro-flyer-ended' as const };
+    await lockMembershipEntitlements(tx, member.id);
+    const accounts = await introClientAccounts(tx, member.id);
+    if (await pendingIntro(tx, accounts) || await hasPriorStudioAccess(tx, accounts, existingPurchase?.id)) {
+      return { ok: false as const, reason: 'intro-trial-already-granted' as const };
     }
     const purchase = existingPurchase
       ? await tx.purchase.update({

@@ -33,7 +33,15 @@ const navigation = [
     ],
   },
   { href: '/admin/events', label: 'Events' },
-  { href: '/admin/payments', label: 'Sales' },
+  {
+    href: '/admin/payments',
+    label: 'Sales',
+    matches: ['/admin/payments', '/admin/gift-certificates'],
+    children: [
+      { href: '/admin/payments', label: 'Sales overview' },
+      { href: '/admin/gift-certificates', label: 'Gift Certificates' },
+    ],
+  },
   { href: '/admin/instructors', label: 'Instructors' },
   { href: '/admin/messages', label: 'Messages' },
   { href: '/admin/newsletters', label: 'Newsletters' },

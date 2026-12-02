@@ -1,7 +1,9 @@
+import { bookableCreditStart, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
 import { GiftCreditList } from '@/components/member/GiftCreditList';
 import { requireArea } from '@/lib/auth/session';
 import { currentCreditProduct } from '@/lib/domain/credits/current-credit-product';
 import { prisma } from '@/lib/db/prisma';
+import { isNewIntro } from '@/lib/domain/bookings/two-week-intro';
 import { startCheckoutAction, startSombleRecoveryAction } from './actions';
 import { eligibleRecovery, recoveryForUser } from '@/lib/domain/memberships/somble-billing-recovery';
 import { SombleRecoveryPanel } from '@/components/memberships/SombleRecoveryPanel';
@@ -48,7 +50,8 @@ const resultMessages: Record<string, string> = {
   processing: 'Your payment is confirmed and your access is still syncing. Please refresh this page in a moment.',
   cancelled: 'Checkout cancelled—nothing was charged.',
   unavailable: 'That plan is no longer available.',
-  'trial-ineligible': 'The 7-day intro trial is available once to first-time Rhyze clients only.',
+  'trial-ineligible': 'Intro offers are available once to new Rhyze clients only.',
+  'intro-checkout-pending': 'An intro checkout is already processing. Check your purchases or reopen your selected offer to continue.',
   'trial-policy': 'Review and accept the intro-trial cancellation and no-show policy before checkout.',
   'campaign-unavailable': 'That discount is disabled, not started, expired, or not valid for this product. New discounted checkouts must be authorized before the advertised sale end.',
   'campaign-checkout-expiry': 'This checkout could not open or resume within its original time limit. The deadline cannot be extended. Do not keep retrying; contact the studio to check any existing payment attempt.',
@@ -117,7 +120,7 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
     prisma.creditAccount.findMany({
       where: {
         userId: user.id,
-        validFrom: { lte: now },
+        AND: [bookableCreditStart(now)],
         OR: [{ validUntil: null }, { validUntil: { gt: now } }],
       },
       include: {
@@ -166,6 +169,7 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
   );
   const creditBalances = availableCreditSummary(credits
     .filter((account) => {
+      if (isTwoWeekAccount(account) && (account.sourcePurchase?.status !== 'PAID' || account.sourcePurchase?.refundedAmountCents)) return false;
       const membership = account.sourcePurchase?.membership;
       if (
         account.sourcePurchase?.product.kind === 'INTRO_TRIAL' &&
@@ -302,7 +306,7 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
                 <form action={startCheckoutAction} className="grid min-w-56 gap-2">
                   <input type="hidden" name="productId" value={product.id}/>
                   {privateAccess && <input type="hidden" name="privatePlan" value={product.slug} />}
-                  {(isReferralEligibleProduct(product.kind) || product.kind === 'CLASS_PACK') && (
+                  {(!isNewIntro(product.id) && (isReferralEligibleProduct(product.kind) || product.kind === 'CLASS_PACK')) && (
                     <label className="grid gap-1 text-[10px] font-black uppercase tracking-widest text-rhyze-black/55">
                       Instructor referral code or promo code <span className="normal-case tracking-normal">{membershipPromoCodeInputHelp(now)} Single-class referrals include a $5 instructor commission.</span>
                       <span className="normal-case tracking-normal">Sale codes: one use per customer per sale. New checkouts must be authorized before closing. Complete Checkout by 30 minutes after the sale closes or your original session expiry if earlier (at most 24 hours). Requests processed too late can fail; deadlines do not extend. Settlement and payment confirmations may arrive later.</span>

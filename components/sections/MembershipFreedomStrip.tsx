@@ -18,7 +18,7 @@ export function MembershipFreedomStrip({ showCta = true }: MembershipFreedomStri
           <p className="mt-1 text-sm font-black uppercase tracking-widest">Month-to-month memberships built around real life.</p>
         </div>
         {showCta ? (
-          <Link href="/join" className="focus-ring shrink-0 bg-rhyze-black px-6 py-4 text-xs font-black uppercase tracking-widest text-white">Explore memberships →</Link>
+          <Link href="/memberships" className="focus-ring shrink-0 bg-rhyze-black px-6 py-4 text-xs font-black uppercase tracking-widest text-white">Explore memberships →</Link>
         ) : null}
       </div>
     </section>

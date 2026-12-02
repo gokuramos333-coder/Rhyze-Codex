@@ -151,7 +151,7 @@ async function main() {
 
   await Promise.all(
     [
-      { slug: 'intro-trial', name: 'Intro Trial', description: 'Two weeks to explore the Rhyze class lineup.', kind: 'INTRO_TRIAL' as const, priceCents: 4900, includedCredits: 4, trialDays: 14 },
+      { slug: 'intro-trial', isPublic: false, name: 'Intro Trial', description: 'Two weeks to explore the Rhyze class lineup.', kind: 'INTRO_TRIAL' as const, priceCents: 4900, includedCredits: 4, trialDays: 14 },
       { slug: 'monthly-unlimited', name: 'Monthly Unlimited', description: 'Unlimited eligible studio classes every month.', kind: 'MONTHLY_UNLIMITED' as const, priceCents: 16900, billingInterval: 'MONTHLY' as const, isUnlimited: true },
       {
         slug: 'eight-class-pack',

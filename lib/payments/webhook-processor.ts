@@ -1,3 +1,7 @@
+import { fulfillGiftCheckout } from '@/lib/gift-certificates/fulfillment';
+import { INTRO_ACCOUNT_PREFIX, isNewIntro } from '@/lib/domain/bookings/two-week-intro';
+import { hasPriorStudioAccess, introClientAccounts } from '@/lib/domain/bookings/intro-entitlement';
+import { recordIntroPaymentReturn } from '@/lib/payments/intro-payment-return';
 import { bindEventPayment, retainedEventAdjustment, type EventCaptureProof } from './event-capture-evidence';
 import { lockCheckoutEvidence } from './black-friday-checkout';
 import { specialEventIdentity } from './black-friday-new-friend';
@@ -424,6 +428,7 @@ async function fulfillProductPurchase(
     where: { id: action.purchaseId },
     include: { product: true, membership: true },
   });
+  if (prior && isNewIntro(prior.productId)) await lockMembershipEntitlements(tx, prior.userId);
   // Pack settlement and reversal share Purchase -> PaymentRecord lock order.
   // Reread after waiting: a distinct/delayed success is not authority to undo
   // a refund or dispute, nor to rewrite the receipt or grant credits again.
@@ -447,6 +452,14 @@ async function fulfillProductPurchase(
         ['REFUNDED', 'PARTIALLY_REFUNDED', 'DISPUTED'].includes(payment.status))
     )) return;
   }
+  let returnIntroPayment = false;
+  if (prior && isNewIntro(prior.productId)) {
+    if (action.amountCents !== prior.amountCents || action.currency !== prior.currency ||
+        !action.paymentIntentId || action.subscriptionId || (prior.stripeCheckoutSessionId && prior.stripeCheckoutSessionId !== action.sessionId))
+      throw Error('Intro checkout does not match its recorded one-time purchase.');
+    if (prior.paidAt) return;
+    returnIntroPayment = await hasPriorStudioAccess(tx, await introClientAccounts(tx, prior.userId), prior.id);
+  }
   const classTicket = classTicketBinding(prior?.policyAcceptance);
   if (classTicket && (action.amountCents !== classTicket.amountCents || action.currency !== 'usd')) {
     throw new Error('Class ticket payment amount or currency does not match its occurrence binding.');
@@ -463,10 +476,20 @@ async function fulfillProductPurchase(
       include: { product: true, membership: true },
     });
   }
+  const legacySaleClosed = prior?.product.kind === 'INTRO_TRIAL' && !prior.paidAt && !prior.product.isPublic &&
+    prior.product.availabilityEnd && action.occurredAt >= prior.product.availabilityEnd;
+  if (legacySaleClosed) {
+    if (!action.paymentIntentId || action.subscriptionId || action.amountCents !== prior!.amountCents || action.currency !== prior!.currency)
+      throw Error('Closed flyer checkout requires a matching paid receipt.');
+    returnIntroPayment = true;
+  }
   // Cancellation takes this same purchase row lock before writing its receipt.
   // Read after the lock: a delayed/replayed checkout cannot restore trial access
   // or rewrite settled/refunded financial records after local cancellation.
   if (prior?.product.kind === 'INTRO_TRIAL') {
+    if (prior.paidAt && !prior.membership && await tx.auditLog.findFirst({
+      where: { id: 'intro-return:' + prior.id }, select: { id: true },
+    })) return;
     const cancelled = prior.membership && await tx.auditLog.findFirst({
       where: { action: 'membership.intro_trial_cancelled', entityType: 'Membership', entityId: prior.membership.id },
       select: { id: true },
@@ -501,8 +524,8 @@ async function fulfillProductPurchase(
   }
   let membershipId: string | null = null;
   if (
-    purchase.product.kind === 'INTRO_TRIAL' ||
-    purchase.product.billingInterval !== 'ONE_TIME'
+    !returnIntroPayment && (purchase.product.kind === 'INTRO_TRIAL' ||
+    purchase.product.billingInterval !== 'ONE_TIME')
   ) {
     const membership = await tx.membership.upsert({
       where: { purchaseId: purchase.id },
@@ -530,7 +553,7 @@ async function fulfillProductPurchase(
     });
     membershipId = membership.id;
   }
-  if (purchase.product.kind === 'INTRO_TRIAL') {
+  if (!returnIntroPayment && purchase.product.kind === 'INTRO_TRIAL') {
     await tx.creditAccount.upsert({
       where: { sourcePurchaseId: purchase.id },
       update: {
@@ -549,7 +572,7 @@ async function fulfillProductPurchase(
   }
   const checkoutCredits = creditGrantForPayment(purchase.product, 'CHECKOUT');
   if (
-    purchase.product.kind !== 'INTRO_TRIAL' &&
+    !returnIntroPayment && purchase.product.kind !== 'INTRO_TRIAL' &&
     purchase.product.billingInterval === 'ONE_TIME' &&
     (checkoutCredits || purchase.product.isUnlimited)
   ) {
@@ -559,6 +582,7 @@ async function fulfillProductPurchase(
       create: {
         userId: purchase.userId,
         sourcePurchaseId: purchase.id,
+        ...(isNewIntro(purchase.productId) ? { id: INTRO_ACCOUNT_PREFIX + purchase.id } : {}),
         label: purchase.product.name,
         ...classTicketCreditTerms(purchase.policyAcceptance),
         isUnlimited: purchase.product.isUnlimited,
@@ -645,6 +669,10 @@ async function fulfillProductPurchase(
         await tx.paymentRecord.create({ data: paymentRecordData });
       }
     }
+  }
+  if (returnIntroPayment && action.paymentIntentId) {
+    await recordIntroPaymentReturn(tx, purchase.id, legacySaleClosed ? 'flyer_sales_closed' : 'intro_ineligible');
+    return;
   }
   if (purchase.discountCents > 0 && !purchase.discountCampaignId) {
     const attribution = await tx.referralAttribution.findUnique({
@@ -993,6 +1021,7 @@ export async function processStripeEvent(
   proof?: EventCaptureProof,
 ) {
   assertStripeObjectMode(event);
+  if (await fulfillGiftCheckout(tx, event)) return;
   if (await processBlackFridayEvent(tx, event, proof)) return;
   if (['charge.refunded','charge.dispute.created'].includes(event.type)) {
     const financialAction = deriveStripeEventAction(event);

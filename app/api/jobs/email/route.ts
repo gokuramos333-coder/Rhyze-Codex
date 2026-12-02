@@ -1,3 +1,4 @@
+import { giftDeliveryAvailable, giftDeliveryRetry } from '@/lib/gift-certificates/delivery';
 import { maintainFinancialReviewTasks } from '@/lib/payments/refund-review-tasks';
 import { bookingConfirmationIsDeliverable } from '@/lib/notifications/booking-confirmation-delivery';
 import { waitlistEmailIsDeliverable } from '@/lib/domain/bookings/waitlist';
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
       OR: [
         { status: 'QUEUED', scheduledFor: { lte: new Date() } },
         callbackStaleLease(new Date()),
+        giftDeliveryRetry(),
       ],
       ...(resumeAt ? { createdAt: { gte: resumeAt } } : {}),
     },
@@ -93,7 +95,7 @@ export async function POST(request: Request) {
       continue;
     }
     const claimed = await prisma.emailMessage.updateMany({
-      where: { id: message.id, status: 'QUEUED' },
+      where: { id: message.id, OR: [{status: 'QUEUED'}, giftDeliveryRetry()] },
       data: { status: 'PROCESSING', attempts: { increment: 1 } },
     });
     if (!claimed.count) continue;
@@ -121,7 +123,7 @@ export async function POST(request: Request) {
           select: { id: true },
         })),
       );
-      if (!stillDeliverable || !await bookingConfirmationIsDeliverable(prisma, message) || !await accountTokenEmailIsDeliverable(prisma, message) || !await waitlistEmailIsDeliverable(prisma, message)) {
+      if (!stillDeliverable || !await giftDeliveryAvailable(prisma,message) || !await bookingConfirmationIsDeliverable(prisma, message) || !await accountTokenEmailIsDeliverable(prisma, message) || !await waitlistEmailIsDeliverable(prisma, message)) {
         await prisma.emailMessage.updateMany({
           where: { id: message.id, status: 'PROCESSING' },
           data: { status: 'CANCELLED', lastError: null },
@@ -174,7 +176,7 @@ export async function POST(request: Request) {
         tags: [{ name: 'archive_id', value: message.id }],
         text: content.text,
         html: content.html,
-      });
+      }, message.dedupeKey?.startsWith('gift-certificate:') ? {idempotencyKey: 'gift-delivery/' + message.id} : undefined);
       if (result.error) throw new Error(result.error.message);
       await prisma.emailMessage.update({
         where: { id: message.id },

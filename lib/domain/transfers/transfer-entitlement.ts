@@ -1,3 +1,4 @@
+import { isTwoWeekAccount, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
 import { GIFT_CREDIT_PREFIX, giftCreditAllows } from '@/lib/domain/credits/gift-credit';
 import { ownerUnlimitedAccessAllows, type OwnerUnlimitedAccount } from '@/lib/domain/credits/owner-unlimited-access';
 import { instructorStandardClassAccess } from '@/lib/domain/bookings/booking-rules';
@@ -36,6 +37,10 @@ export function transferEntitlementAllowed(input: {
   now: Date;
 }) {
   if (input.user.status !== 'ACTIVE' || input.sourceIsEvent !== input.destinationIsEvent) return false;
+  if (input.accessType === 'TWO_WEEK_INTRO' || isTwoWeekAccount({ id: input.creditAccountId ?? '' })) {
+    const intro = input.user.creditAccounts?.find(account => account.id === input.creditAccountId);
+    return Boolean(intro?.validUntil && introAccountAllows({ ...intro, sourcePurchase: intro.sourcePurchase as { status: string; refundedAmountCents: number } | undefined }, input.destinationStartsAt, input.destinationIsEvent));
+  }
   if (input.creditAccountId?.startsWith(GIFT_CREDIT_PREFIX)) {
     const gift = input.user.creditAccounts?.find(a => a.id === input.creditAccountId);
     return Boolean(gift && giftCreditAllows(gift, input.now, input.destinationStartsAt, input.destinationIsEvent));

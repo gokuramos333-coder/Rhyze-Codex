@@ -1,6 +1,6 @@
 import type { Booking, Prisma } from '@prisma/client';
 import { assertFinancialRelease } from './financial-release';
-import { GIFT_CREDIT_PREFIX } from '@/lib/domain/credits/gift-credit';
+import { GIFT_CREDIT_PREFIX, giftCreditAllows, isPurchasedGiftAccount } from '@/lib/domain/credits/gift-credit';
 import { vipMonthlyBenefitWindowForDate } from '@/lib/domain/credits/vip-monthly-benefits';
 import { specialEventCreditAllowed, specialEventOfferMatches } from './black-friday-new-friend';
 
@@ -26,6 +26,16 @@ function earnedEventCreditTermsCover(account: EarnedCredit, now: Date, eventStar
 export function earnedEventCreditCovers(account: EarnedCredit, now: Date, eventStart: Date): boolean {
   return earnedEventCreditTermsCover(account, now, eventStart) &&
     account.entries.reduce((balance, entry) => balance + entry.quantity, 0) > 0;
+}
+
+function purchasedEventTermsCover(account: EarnedCredit, now: Date, startsAt: Date) {
+  return isPurchasedGiftAccount(account) && giftCreditAllows(account, now, startsAt, true);
+}
+
+/** Certificate units cover the recipient's own admission, including premium events. */
+export function singleEventCreditCovers(account: EarnedCredit, now: Date, startsAt: Date) {
+  return earnedEventCreditCovers(account, now, startsAt) ||
+    (purchasedEventTermsCover(account, now, startsAt) && account.entries.reduce((total, e) => total + e.quantity, 0) > 0);
 }
 
 export async function authorizeNativeEventAdmission(
@@ -69,7 +79,7 @@ export function hasRetainedEventReservation(
   account: EarnedCredit, bookedAt: Date, eventStart: Date,
   entries: ReadonlyArray<{creditAccountId: string; type: string; quantity: number}>,
 ): boolean {
-  if (!earnedEventCreditTermsCover(account, bookedAt, eventStart) ||
+  if (!(earnedEventCreditTermsCover(account, bookedAt, eventStart) || purchasedEventTermsCover(account, bookedAt, eventStart)) ||
       account.entries.reduce((sum, entry) => sum + entry.quantity, 0) < 0) return false;
   const balances = new Map<string, number>();
   for (const entry of entries) {

@@ -61,6 +61,7 @@ export default async function SignUpPage(
           {error}
         </p>
       )}
+      {!callbackUrl && <p className="mt-3 text-sm">New to Rhyze? <Link className="font-bold underline" href="/intro-offers">Explore our optional two-week intro offers</Link> or create your account below.</p>}
       <SignUpForm callbackUrl={callbackUrl} />
     </AuthFrame>
   );

@@ -5,6 +5,7 @@ const memberNavigation = [
   { href: '/member/profile', label: 'Profile' },
   { href: '/member/bookings', label: 'Bookings' },
   { href: '/member/membership', label: 'Membership' },
+  { href: '/member/gift-certificates', label: 'Gift Certificates' },
   { href: '/member/messages', label: 'Messages' },
   { href: '/member/notifications', label: 'Notifications' },
   { href: '/member/billing', label: 'Billing' },

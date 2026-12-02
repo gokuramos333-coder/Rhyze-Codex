@@ -157,8 +157,8 @@ const adjustmentTypes = [
   'charge.dispute.closed',
 ];
 
-export function adjustmentIntent(event: Stripe.Event) {
-  return adjustmentTypes.includes(event.type)
+export function adjustmentIntent(event: Stripe.Event, additionalTypes: readonly string[] = []) {
+  return (adjustmentTypes.includes(event.type) || additionalTypes.includes(event.type))
     ? objectId(
         (event.data.object as Stripe.Charge | Stripe.Dispute | Stripe.Refund)
           .payment_intent,
@@ -166,9 +166,9 @@ export function adjustmentIntent(event: Stripe.Event) {
     : undefined;
 }
 
-function retainedIntentWhere(intent: string): Prisma.StripeEventWhereInput {
+export function retainedIntentWhere(intent: string, additionalTypes: readonly string[] = []): Prisma.StripeEventWhereInput {
   return {
-    type: { in: adjustmentTypes },
+    type: { in: [...adjustmentTypes, ...additionalTypes] },
     OR: [
       {
         payload: { path: ['data', 'object', 'payment_intent'], equals: intent },

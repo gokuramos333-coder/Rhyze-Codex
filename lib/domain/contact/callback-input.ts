@@ -2,6 +2,7 @@ import { requiredPhoneSchema } from '@/lib/validation/phone';
 import { z } from 'zod';
 
 export const callbackInputSchema = z.object({
+  kind: z.enum(['general', 'membership']).optional(),
   requestKey: z.string().uuid(),
   startAt: z
     .string()

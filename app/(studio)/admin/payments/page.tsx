@@ -1,3 +1,4 @@
+import { flyerGrantCutoff } from '@/lib/domain/bookings/two-week-intro';
 import { HistoricalReconciliationControl } from '@/components/admin/HistoricalReconciliationControl';
 import { FinancialReportView } from '@/components/admin/FinancialReportView';
 import { loadFinancialReport, financialReportQuery, formatReportMoney, type FinancialReportParams } from '@/lib/admin/financial-report';
@@ -94,6 +95,7 @@ export default async function PaymentsPage({
             Revenue ledger
           </p>
           <h1 className="mt-3 font-display text-6xl tracking-wider">SALES</h1>
+          <Link className="mt-3 inline-block font-bold text-rhyze-orange underline" href="/admin/gift-certificates">Gift Certificates</Link>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/admin/payments/refund-reviews" className="inline-flex items-center border border-rhyze-black px-5 py-3 text-xs font-black uppercase">Financial review</Link>
@@ -187,9 +189,9 @@ export default async function PaymentsPage({
                         </label>
                         <label className="text-[0.65rem] font-black uppercase tracking-[0.18em] text-rhyze-black/55">
                           Link as
-                          <select name="linkMode" className="mt-1 w-full rounded border border-black/15 bg-white px-2 py-2 text-sm font-bold normal-case tracking-normal" defaultValue={record.amountCents === 700 ? 'intro-trial' : 'record-only'}>
+                          <select name="linkMode" className="mt-1 w-full rounded border border-black/15 bg-white px-2 py-2 text-sm font-bold normal-case tracking-normal" defaultValue="record-only">
                             <option value="record-only">Payment record only</option>
-                            <option value="intro-trial">$7 intro trial access</option>
+                            {record.amountCents === 700 && Date.now() < +flyerGrantCutoff && <option value="intro-trial">Validate $7 seven-day flyer (through Dec 31)</option>}
                           </select>
                         </label>
                         <button className="rounded-full bg-rhyze-black px-3 py-2 text-xs font-black uppercase text-white">Link payment</button>

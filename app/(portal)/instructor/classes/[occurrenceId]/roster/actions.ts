@@ -2,6 +2,8 @@
 import { requestFinancialReview, confirmAttendanceService } from '@/lib/payments/refund-review';
 import { assertVipRenewalAttendanceFunded, releaseRenewalBookingSpend } from '@/lib/domain/bookings/vip-renewal-continuity';
 import { renewalFunding } from '@/lib/domain/bookings/vip-renewal-reservation';
+import { isPurchasedGiftAccount, isSelectableGiftAccount, giftCreditAllowsOccurrence } from '@/lib/domain/credits/gift-credit';
+import { isTwoWeekAccount, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
 import { lockMembershipEntitlements } from '@/lib/domain/credits/entitlement-lock';
 import { restoredCancellationAt } from '@/lib/domain/bookings/restored-cancellation-at';
 import { notifyWaitlistOpening } from '@/lib/domain/bookings/waitlist';
@@ -153,6 +155,26 @@ export async function markAttendanceAction(formData: FormData): Promise<void> {
       const nativeCorrection = (lockedBooking.source === 'MEMBER' || lockedBooking.source === 'ADMIN_ADDED') &&
         (lockedBooking.status === 'NO_SHOW' || lockedBooking.status === 'LATE_CANCELLED') &&
         transition.bookingStatus === 'CONFIRMED' && specialEventIdentity(occurrenceId)?.startAt.startsWith('2026-12-');
+      const introAccountId = (lockedBooking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId;
+      if (introAccountId && isSelectableGiftAccount({ id: introAccountId }) && transition.action !== 'CLEAR' && ['ATTENDED', 'CHECKED_IN'].includes(status)) {
+        const [account, session] = await Promise.all([
+          tx.creditAccount.findFirst({ where: { id: introAccountId, userId: booking.userId } }),
+          tx.classOccurrence.findUniqueOrThrow({ where: { id: occurrenceId }, select: { startAt: true, template: { select: { isEvent: true, slug: true } } } }),
+        ]);
+        if (isPurchasedGiftAccount({ id: introAccountId })) {
+          const order = await tx.giftCertificateOrder.findUnique({ where: { id: introAccountId.slice(introAccountId.indexOf(':sold:') + 6) },
+            select: { status: true, claimedById: true } });
+          if (order?.status !== 'PAID' || order.claimedById !== booking.userId) throw Error('The gift certificate payment requires studio review before admission.');
+        }
+        if (!account || !giftCreditAllowsOccurrence(account, lockedBooking.bookedAt, session.startAt, session.template)) throw Error('This booking falls outside the gift’s dates or class and event terms.');
+      }
+      if (introAccountId && isTwoWeekAccount({ id: introAccountId }) && transition.action !== 'CLEAR' && ['ATTENDED', 'CHECKED_IN'].includes(status)) {
+        const [account, session] = await Promise.all([
+          tx.creditAccount.findFirst({ where: { id: introAccountId, userId: booking.userId }, include: { sourcePurchase: true } }),
+          tx.classOccurrence.findUniqueOrThrow({ where: { id: occurrenceId }, include: { template: true } }),
+        ]);
+        if (!account?.validUntil || !introAccountAllows(account, session.startAt, session.template.isEvent)) throw Error('This class falls outside the paid intro entitlement.');
+      }
       if (nativeCorrection || (lockedBooking.policySnapshot && typeof lockedBooking.policySnapshot==='object' &&
           'blackFridayOrderId' in lockedBooking.policySnapshot)) {
         const staff=await tx.user.findUniqueOrThrow({where:{id:actor.id},select:{status:true,role:true}});
