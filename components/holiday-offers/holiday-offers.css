@@ -1,3 +1,10 @@
+@font-face {
+  font-family: "Cormorant Garamond";
+  src: url("./fonts/cormorant-garamond-italic-latin.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+}
 .offer-page {
   --ink: #201a16;
   --cream: #f7f3eb;
@@ -13,7 +20,7 @@
 .offer-wrap { max-width: 1248px; margin-inline: auto; padding-inline: clamp(24px,5vw,72px); }
 .offer-hero { background: #efe4d6; }
 .offer-hero-grid { display: grid; grid-template-columns: 0.98fr 1.18fr; align-items: center; gap: clamp(25px,5vw,78px); padding-block: 36px; }
-.offer-hero-copy h1, .offer-section-title h2, .offer-card h3, .offer-dialog h2, .gift-paper-heading {
+.offer-hero-copy h1, .offer-section-title h2, .offer-card h3, .offer-dialog h2 {
   font-family: var(--display); font-weight: 400; text-wrap: balance;
 }
 .offer-hero-copy h1 { margin: 0; max-width: 8em; font-size: clamp(72px,7.9vw,118px); line-height: .91; letter-spacing: -.012em; }
@@ -22,16 +29,36 @@
 .gift-scene, .intro-scene { overflow: hidden; position: relative; min-height: 308px; display: grid; place-items: center; isolation: isolate; background: #965833; }
 .gift-scene-photo,.intro-scene img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%; }
 .gift-scene-shade { position: absolute; inset: 0; background: linear-gradient(110deg,#3c220a30,#54200d68 85%); }
-.gift-paper-stack { position: relative; width: min(69%,365px); transform: rotate(-6deg); margin-block: 30px; }
-.gift-paper-stack::before { position: absolute; inset: 0; content: ''; background: #e67a51; transform: translate(9px,8px) rotate(4deg); box-shadow: 1px 8px 14px #0003; }
-.gift-paper { position: relative; isolation: isolate; overflow: hidden; aspect-ratio: 1.72; background: #2c211d; color: #fff7ec; padding: 6.5% 7%; box-shadow: 0 9px 24px #24130b54; display: flex; flex-direction: column; justify-content: space-between; }
-.gift-paper::before { content: ''; position: absolute; z-index: -1; width: 87%; aspect-ratio: 1; right: -48%; top: -49%; border-radius: 50%; background: repeating-radial-gradient(circle at 50% 50%, transparent 0 12px,#fcbd7a80 13px 14px,transparent 15px 22px),linear-gradient(160deg,#ffc45a,#e56838 68%,#d35132); }
-.gift-paper::after { content: ''; position: absolute; z-index: -1; inset: auto 0 0; height: 5px; background: linear-gradient(90deg,#f05a3c,#f7931e,#ffc72c); }
-.gift-paper-top, .gift-paper-bottom { display: flex; align-items: center; justify-content: space-between; }
-.gift-paper-top { font-size: 11px; font-weight: 760; letter-spacing: .11em; text-transform: uppercase; }
-.gift-paper-heading { font-size: clamp(27px,3.7vw,60px); text-transform: uppercase; line-height: .99; margin: 5% 0 0; }
-.gift-paper-details { display: grid; gap: 1px; font-size: clamp(9px,.85vw,13px); line-height: 1.4; }
-.gift-paper-bottom { font-size: clamp(7px,.62vw,10px); color: #e4d5c1; letter-spacing: .05em; border-top: 1px solid #efe1c94d; padding-top: 3%; margin-top: 2%; }
+.gift-paper-stack { position: relative; width: min(75%,395px); transform: rotate(-5deg); margin-block: 30px; }
+.gift-paper-stack::before { position: absolute; inset: 0; content: ''; background: #df8455; transform: translate(8px,7px) rotate(3deg); box-shadow: 1px 8px 14px #0003; }
+.gift-paper-frame { width: 100%; container-type: inline-size; }
+.gift-paper {
+  --certificate-gold: #ffd360;
+  position: relative; isolation: isolate; overflow: hidden;
+  background: #2b201e; color: #fff7e8; padding: 5% 6.5% 4.3%;
+  box-shadow: 0 8px 23px #24130b54; text-align: left;
+}
+.gift-paper::before {
+  position: absolute; content: ''; z-index: -1; pointer-events: none;
+  width: 70%; aspect-ratio: 1; right: -37%; top: -34%; border-radius: 50%;
+  background: repeating-radial-gradient(circle,transparent 0 9%,#efb96577 9.4% 9.8%,transparent 10.1% 13%),linear-gradient(150deg,#aa542b,#6b371f 60%,#3d281f);
+}
+.gift-paper::after { position: absolute; content: ''; inset: auto 0 0; height: 4px; background: linear-gradient(90deg,#e56741,#f6a135,#ffd360); }
+.gift-paper-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 4%; }
+.certificate-logo { display: block; width: 17%; height: auto; }
+.certificate-purchase { color: #fff4dd; text-align: right; display: grid; font-size: 2.1cqi; gap: .25cqi; }
+.certificate-purchase span { color: var(--certificate-gold); font-size: .92em; }
+.certificate-purchase strong { font-weight: 600; }
+.gift-paper-heading { margin: 1.4% 0 2%; color: var(--certificate-gold); font: italic 500 12.5cqi/.93 "Cormorant Garamond", "Baskerville", Georgia, serif; letter-spacing: -.04em; }
+.certificate-recipient { overflow-wrap: anywhere; line-height: 1.4; font-size: 3.75cqi; }
+.certificate-recipient span { color: #fff8ed; font-weight: 620; text-decoration: underline; text-decoration-color: #e8bd67; text-underline-offset: .18em; text-decoration-thickness: 1px; }
+.gift-paper-details { margin-top: 3.1%; display: grid; gap: .4cqi; color: #e9e1d5; font-size: 2.35cqi; line-height: 1.3; }
+.gift-paper-details strong { font-size: 1.12em; color: white; font-weight: 650; }
+.certificate-signoff { margin-top: 3%; color: var(--certificate-gold); font: italic 500 4.2cqi/1.1 "Cormorant Garamond", Georgia, serif; }
+.gift-paper-bottom { margin-top: 2.8%; border-top: 1px solid #cfa66076; padding-top: 2.1%; color: #f3e6cc; font-size: 1.95cqi; line-height: 1.42; }
+.gift-paper-bottom strong { color: #ffdc82; font-weight: 650; }
+.printable-gift .gift-paper-bottom { font-size: max(12px,1.95cqi); }
+.offer-dialog .offer-gift-terms { border-top: 1px solid var(--rule); padding-top: 12px; line-height: 1.5; font-size: 13px; }
 .gift-shop { padding-block: 40px 52px; scroll-margin-top: 185px; }
 .offer-section-title { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 19px; }
 .offer-section-title h2 { font-size: clamp(36px,3.8vw,56px); line-height: 1.05; }
@@ -73,8 +100,6 @@
 .offer-dialog select { margin-bottom: 9px; font-size: 14px; }
 .offer-dialog .offer-preview-note { font-size: 12px; color: #61564c; }
 .printable-gift { padding-block: 20px; }
-.printable-gift .gift-paper-heading { font-size: clamp(30px,6vw,63px); }
-.printable-gift .gift-paper-details { font-size: clamp(12px,2.2vw,17px); }
 @media (max-width: 840px) {
   .offer-cards { gap: 10px; } .offer-card { padding: 16px; } .offer-card-head { display: grid; }
   .offer-hero-grid { gap: 20px; } .gift-scene, .intro-scene { min-height: 245px; }
@@ -99,11 +124,9 @@
   html:has(.gift-print-root), body:has(.gift-print-root) { background: white !important; color-scheme: light; color: #201a16; overflow: visible; min-height: 0 !important; height: auto; }
   body:has(.gift-print-root) > :not(.gift-print-root), body:has(.gift-print-root) dialog, body:has(.gift-print-root) dialog::backdrop { display: none !important; }
   .gift-print-root { display: block; width: min(100%,8in); margin: 0 auto; padding: .1in; background: white; print-color-adjust: exact; -webkit-print-color-adjust: exact; break-inside: avoid; }
-  .gift-print-root .gift-paper { width: 100%; padding: .35in .4in; box-shadow: none; }
-  .gift-print-root .gift-paper-top { font-size: 11pt; }
-  .gift-print-root .gift-paper-heading { font-size: 46pt; margin-top: .16in; }
-  .gift-print-root .gift-paper-details { font-size: 13pt; gap: 1pt; }
-  .gift-print-root .gift-paper-bottom { font-size: 8pt; }
+  .gift-print-root .gift-paper { width: 100%; box-shadow: none; }
+  .gift-print-root .gift-paper-bottom { font-size: 10.5pt; line-height: 1.4; }
+  .gift-print-root .certificate-purchase { font-size: 12pt; }
   .gift-print-instructions { padding-top: .18in; font-size: 10pt; line-height: 1.45; }
   .gift-print-instructions h2 { font: 21pt var(--display); margin: 0 0 .02in; }
   .gift-print-instructions p { margin: .03in 0; }

@@ -5,16 +5,10 @@ import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowRight, ArrowUpRight, CalendarDays, Check, Gift, Mail, Printer, X } from 'lucide-react';
 import { giftContents, giftPackages, type GiftPackage } from './packages';
+import { GiftCertificate } from './GiftCertificate';
 import './holiday-offers.css';
 
-function Certificate({ gift, recipient, sample = false }: { gift: GiftPackage; recipient?: string; sample?: boolean }) {
-  return <div className="gift-paper">
-    <div className="gift-paper-top"><span>Rhyze Fitness</span><Gift size={19} strokeWidth={1.5} aria-hidden /></div>
-    <div className="gift-paper-heading">Gift certificate</div>
-    <div className="gift-paper-details">{recipient && <strong>For {recipient}</strong>}<span>{gift.name}</span><span>{giftContents(gift)}</span></div>
-    <div className="gift-paper-bottom"><span>{sample ? 'Sample · no cash value' : 'In rhythm, we rise'}</span><span>Lafayette, NJ</span></div>
-  </div>;
-}
+const samplePurchase = new Date('2026-12-02T12:00:00-05:00');
 
 function Field({ label, name, type = 'text' }: { label: string; name: string; type?: string }) {
   return <label className="offer-field">{label}<input type={type} name={name} autoComplete="off" required /></label>;
@@ -26,6 +20,7 @@ export function GiftOffers() {
   const [step, setStep] = useState<'details' | 'certificate' | 'claim'>('details');
   const [delivery, setDelivery] = useState('email');
   const [name, setName] = useState('');
+  const [purchasedAt, setPurchasedAt] = useState(samplePurchase);
   const [instance, setInstance] = useState(0);
   function open(gift: GiftPackage, next: 'details' | 'claim') {
     setChosen(gift); setStep(next); setDelivery('email'); setName(''); setInstance(n => n + 1);
@@ -35,6 +30,7 @@ export function GiftOffers() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     setName(String(data.get('recipient') || '').trim());
+    setPurchasedAt(new Date());
     setStep('certificate');
     dialog.current?.scrollTo(0, 0);
   }
@@ -49,7 +45,7 @@ export function GiftOffers() {
         <div className="gift-scene" aria-label="Rhyze Full Studio Pass gift certificate">
           <Image src="/classes-slideshow/slide-11.jpg" alt="" fill sizes="(min-width: 800px) 50vw, 100vw" className="gift-scene-photo" />
           <div className="gift-scene-shade" />
-          <div className="gift-paper-stack" aria-hidden="true"><Certificate gift={giftPackages[0]} /></div>
+          <div className="gift-paper-stack" aria-hidden="true"><GiftCertificate gift={giftPackages[0]} recipient="Jordan Sample" purchasedAt={samplePurchase} /></div>
         </div>
       </div>
     </section>
@@ -79,15 +75,16 @@ export function GiftOffers() {
             <select aria-label="Delivery method" value={delivery} onChange={e => setDelivery(e.target.value)}><option value="email">Email my printable certificate</option><option value="buyer">Also mail a printed copy to me</option><option value="recipient">Also mail a printed copy to the recipient</option></select>
             {delivery !== 'email' && <div className="offer-fields"><Field label="Street address and apartment" name="street" /><Field label="City" name="city" /><Field label="State" name="state" /><Field label="ZIP code" name="zip" /></div>}
           </fieldset>
+          <p className="offer-gift-terms">Claim the package within one year of purchase, then use the visits within {chosen.months} months. After one year, an unclaimed gift keeps its purchase amount as studio credit.</p>
           <p className="offer-preview-note">Private preview. Use sample details. The live checkout will collect payment securely.</p>
           <button className="offer-card-button" type="submit">Preview certificate <ArrowRight size={18} /></button>
         </form>
       </div>}
-      {step === 'certificate' && <div className="certificate-preview"><h2 id="gift-dialog-title">Your gift certificate</h2><div className="printable-gift"><Certificate gift={chosen} recipient={name} sample /><p>Redeem with Rhyze Fitness to begin your {chosen.months}-month package. Studio staff can help you claim your gift.</p></div><button className="offer-card-button" onClick={() => window.print()}>Print or save as PDF <Printer size={17} /></button><p className="offer-preview-note">Sample only. This preview does not charge or send an order.</p></div>}
-      {step === 'claim' && <div><h2 id="gift-dialog-title">Redeem a gift</h2><p>Sign in or create your own Rhyze account to claim the code on your certificate. Your two- or three-month package begins when you confirm redemption.</p><p>Need help with your code? Bring the certificate to the studio and our team can help.</p><p className="offer-preview-note">Online claims will be available at launch.</p><button className="offer-card-button" onClick={() => dialog.current?.close()}>Back to certificates <Check size={18} /></button></div>}
+      {step === 'certificate' && <div className="certificate-preview"><h2 id="gift-dialog-title">Your gift certificate</h2><div className="printable-gift"><GiftCertificate gift={chosen} recipient={name} purchasedAt={purchasedAt} /><p>Claim your gift online or bring it to the studio for help.</p></div><button className="offer-card-button" onClick={() => window.print()}>Print or save as PDF <Printer size={17} /></button><p className="offer-preview-note">Sample only. This preview does not charge or send an order.</p></div>}
+      {step === 'claim' && <div><h2 id="gift-dialog-title">Redeem a gift</h2><p>Sign in or create your own Rhyze account to claim the code on your certificate. Claim your package within one year of purchase. Your two or three months of visits begin when you confirm redemption. If the year has passed, the studio can help you use the original amount paid.</p><p>Need help with your code? Bring the certificate to the studio and our team can help.</p><p className="offer-preview-note">Online claims will be available at launch.</p><button className="offer-card-button" onClick={() => dialog.current?.close()}>Back to certificates <Check size={18} /></button></div>}
     </dialog>
     {step === 'certificate' && createPortal(<section className="gift-print-root offer-page" aria-hidden="true">
-      <Certificate gift={chosen} recipient={name} sample />
+      <GiftCertificate gift={chosen} recipient={name} purchasedAt={purchasedAt} />
       <div className="gift-print-instructions"><h2>How to redeem</h2><p>Claim your certificate online with Rhyze Fitness or bring it to the studio for help.
         Your {chosen.months}-month package begins when you redeem. Each event credit covers any studio event.</p>
         <p>Sample code <strong>PREVIEW-ONLY</strong></p></div>
