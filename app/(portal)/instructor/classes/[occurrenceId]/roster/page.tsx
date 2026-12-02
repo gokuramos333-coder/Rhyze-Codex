@@ -1,3 +1,4 @@
+import { legacyTrialExpiryForMembers } from '@/lib/domain/bookings/legacy-trial-access';
 import { paidEventDisplayCounts } from '@/lib/domain/bookings/paid-event-display';
 import { specialEventIdentity } from '@/lib/payments/black-friday-new-friend';
 import { specialEventRoster } from '@/lib/payments/special-event-roster';
@@ -38,9 +39,8 @@ export default async function InstructorRosterPage(props: { params: Promise<{ oc
             include: {
               memberships: {
                 where: { status: { in: ['ACTIVE', 'TRIALING', 'PAUSED', 'PAST_DUE'] } },
-                include: { product: true },
+                include: { product: true, purchase: { select: { paidAt: true } } },
                 orderBy: { createdAt: 'desc' },
-                take: 1,
               },
             },
           },
@@ -62,11 +62,13 @@ export default async function InstructorRosterPage(props: { params: Promise<{ oc
     include: { creditAccount: true },
   });
   const ledgerByBooking = new Map(ledgerEntries.map((entry) => [entry.bookingId, entry]));
+  const expiry = await legacyTrialExpiryForMembers(prisma, ordinaryBookings.map(booking => booking.user), new Date());
   const rosterBookings = ordinaryBookings.map((booking) => {
-    const membership = booking.user.memberships[0];
+    const membership = booking.user.memberships.find(plan => !expiry.memberships.has(plan.id));
     const imported = importedBookingParty(booking.policySnapshot);
     const payment = rosterPaymentDetails({
       bookingSource: booking.source,
+      bookedAccessType: (booking.policySnapshot as { accessType?: string } | null)?.accessType,
       currentPlanName: membership?.product.name || null,
       currentPlanKind: membership?.product.kind || null,
       reservedCreditLabel: ledgerByBooking.get(booking.id)?.creditAccount.label || null,
@@ -90,6 +92,7 @@ export default async function InstructorRosterPage(props: { params: Promise<{ oc
   return (
     <>
       <LiveDataRefresh />
+      {result === 'legacy-trial-expired' && <p role="alert" className="border p-4">The $7 trial does not cover this class. The reservation is still on the roster. Review the member’s available credit or replacement intro. If the member chooses to cancel, staff can add them again using valid access.</p>}
       {result === 'attendance-fee-review' && <p role="status" className="border p-4">Attendance corrected; fee unchanged. Any outstanding no-show fee requires approved-owner financial review.</p>}
       <p className="text-xs font-black uppercase tracking-[0.3em] text-rhyze-coral">Class roster</p>
       <h1 className="mt-3 font-display text-6xl tracking-wider">{instructorOccurrenceTitle(occurrence)}</h1>

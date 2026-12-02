@@ -30,7 +30,8 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/db/prisma';
 import { resolveClassArtwork } from '@/lib/domain/schedule/class-artwork';
 import { vipCreditAccountCanBook, vipEntitlementInclude } from '@/lib/domain/credits/vip-access';
-import { evaluateIntroTrialBooking } from '@/lib/domain/bookings/intro-trial-rules';
+import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
+import { memberTrialForBooking } from '@/lib/domain/bookings/member-booking-credits';
 import { confirmedRosterBookingWhere } from '@/lib/domain/bookings/known-cancellations';
 import { occurrenceInstructorName, occurrenceLocalTimeZone, occurrenceTitle } from '@/lib/domain/schedule/occurrence-management';
 
@@ -140,13 +141,16 @@ export default async function BookingPage(
         })
       : Promise.resolve([]),
   ]);
-  const activeMembership = currentUser?.memberships.find(m =>
+  const expiry = currentUser ? await legacyTrialExpiry(prisma, currentUser.id, now, currentUser.memberships, creditAccounts, occurrence?.startAt ?? now) : null;
+  const activeMembership = currentUser?.memberships.find(m => !expiry?.memberships.has(m.id) &&
     ['ACTIVE', 'TRIALING'].includes(m.status) && (!m.currentPeriodEnd || m.currentPeriodEnd > now));
   const memberClassEvent = isMemberClassEvent({ slug: params.slug, isEvent: occurrence?.template.isEvent ?? false });
-  const trial = currentUser?.memberships.find(m => m.product.kind === 'INTRO_TRIAL' && ['ACTIVE', 'TRIALING'].includes(m.status));
-  const trialAccess = trial && occurrence ? evaluateIntroTrialBooking({ activatedAt: trial.activatedAt, occurrenceStartsAt: occurrence.startAt, now, isEvent: occurrence.template.isEvent }).allowed : false;
+  const trial = currentUser && expiry && occurrence && currentUser.memberships.some(m => m.product.kind === 'INTRO_TRIAL')
+    ? await memberTrialForBooking(prisma, currentUser.id, occurrence, now, expiry) : null;
+  const trialAccess = trial?.trialAccess?.allowed === true;
   const eligibleCreditAccounts = occurrence
     ? creditAccounts.filter((account) => {
+        if (expiry?.creditAccounts.has(account.id)) return false;
         const productKind = currentCreditProduct(account)?.kind ?? null;
         const productAllowsOccurrence = complimentaryStandardAccessCanBook({
           customPlanType: currentCreditProduct(account)?.customPlanType,
@@ -156,7 +160,7 @@ export default async function BookingPage(
         return giftCreditAllowsOccurrence(account, now, occurrence.startAt, occurrence.template) && introAccountAllows(account, occurrence.startAt, occurrence.template.isEvent) && currentUser?.status === 'ACTIVE' && productAllowsOccurrence &&
           creditAccountCanBook({ membershipStatus: account.sourcePurchase?.membership?.status ?? null }) &&
           vipCreditAccountCanBook({ account, memberships: currentUser.memberships, now, occurrenceStartsAt: occurrence.startAt }) &&
-          (productKind !== 'INTRO_TRIAL' || trialAccess) && (productKind !== 'DROP_IN' || standardSingleClassCreditCanBook({
+          (productKind !== 'INTRO_TRIAL' || (trialAccess && account.sourcePurchaseId === trial?.trial?.purchaseId)) && (productKind !== 'DROP_IN' || standardSingleClassCreditCanBook({
           productKind,
           paidAt: account.sourcePurchase?.paidAt,
           purchasePolicy: account.sourcePurchase?.policyAcceptance,
@@ -168,7 +172,7 @@ export default async function BookingPage(
           validUntil: account.validUntil,
         }));
       })
-    : creditAccounts;
+    : creditAccounts.filter(account => !expiry?.creditAccounts.has(account.id));
   const availableCredits = eligibleCreditAccounts.reduce(
     (total, account) =>
       total +

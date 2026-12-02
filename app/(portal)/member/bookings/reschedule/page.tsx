@@ -11,7 +11,7 @@ import { RescheduleClassPicker } from '@/components/member/RescheduleClassPicker
 import { rescheduleMemberBookingAction } from './actions';
 import { bookingAccessType } from '@/lib/domain/bookings/booking-access';
 import { vipEntitlementInclude } from '@/lib/domain/credits/vip-access';
-import { transferEntitlementAllowed } from '@/lib/domain/transfers/transfer-entitlement';
+import { transferEntitlementAllowed, transferTrialExpiry } from '@/lib/domain/transfers/transfer-entitlement';
 
 export default async function MemberReschedulePage(
   props: { searchParams: Promise<{ booking?: string }> },
@@ -50,6 +50,7 @@ export default async function MemberReschedulePage(
   const policy = evaluateTransferWindow(booking.occurrence.startAt, new Date(), accessType);
   if (policy === 'BLOCKED') redirect('/member/bookings?result=reschedule-blocked');
 
+  const expiry = await transferTrialExpiry(prisma, booking.user, new Date(), new Date(booking.occurrence.startAt.getTime() + 14 * 86_400_000));
   const destinations = await prisma.classOccurrence.findMany({
     where: {
       id: { not: booking.occurrenceId },
@@ -68,7 +69,7 @@ export default async function MemberReschedulePage(
   });
   const openDestinations = destinations.filter(
     (item) => item._count.bookings + item.historicalSignupCount + (item.pendingTicketSeats ?? 0) < item.capacity &&
-      transferEntitlementAllowed({
+      transferEntitlementAllowed({ expiry,
         accessType,
         creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,
         user: booking.user, sourceIsEvent: booking.occurrence.template.isEvent,

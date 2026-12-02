@@ -9,6 +9,11 @@ export function isNewIntro(productId: string) {
   return INTRO_PRODUCT_IDS.includes(productId);
 }
 
+export function isSevenDayFlyer(product: { kind: string; trialDays: number | null; priceCents: number; billingInterval: string }) {
+  return product.kind === 'INTRO_TRIAL' && product.trialDays === 7 &&
+    product.priceCents === 700 && product.billingInterval === 'ONE_TIME';
+}
+
 export function isTwoWeekAccount(account: { id?: string } | null | undefined) {
   return account?.id?.startsWith(INTRO_ACCOUNT_PREFIX) === true;
 }

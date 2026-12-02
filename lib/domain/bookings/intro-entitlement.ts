@@ -1,5 +1,8 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { normalizeFriendPhone } from '@/lib/payments/black-friday-new-friend';
+import { hasPriorEventGuestCheckIn } from './prior-event-guest-check-in';
+import { legacyTrialInactivity } from './legacy-trial-inactivity';
+import { paidLegacyTrialPurchases } from './paid-legacy-trial';
 import { INTRO_PRODUCT_IDS, introWindow, isTwoWeekAccount } from './two-week-intro';
 
 type Tx = Prisma.TransactionClient;
@@ -16,18 +19,65 @@ export async function introClientAccounts(tx: Tx, userId: string) {
       AND regexp_replace(p.phone, '[^0-9]', '', 'g') IN (${phone.startsWith('+1') ? phone.slice(2) : phone.slice(1)}, ${phone.slice(1)})`;
   return [...new Set([userId, ...accounts.map(row => row.id)])];
 }
+async function hasPaidPurchase(tx: Tx, userIds: string[], ignored: string[], plansOnly: boolean) {
+  // The receipt is written only after Stripe confirms the full return of an intro sold without access.
+  const matches = await tx.$queryRaw<{ id: string }[]>`SELECT p.id FROM "Purchase" p
+    JOIN "Product" product ON product.id = p."productId"
+    WHERE p."userId" = ANY(${userIds}::text[]) AND p."paidAt" IS NOT NULL
+    AND p.id <> ALL(${ignored}::text[])
+    ${plansOnly ? Prisma.sql`AND product.kind <> 'DROP_IN' AND p."amountCents" > 0` : Prisma.empty}
+    AND NOT EXISTS (
+      SELECT 1 FROM "AuditLog" r WHERE r.id = 'intro-return-receipt:' || p.id
+      AND r.action = 'purchase.intro-return-issued' AND r."entityType" = 'Purchase' AND r."entityId" = p.id
+    ) LIMIT 1`;
+  return matches.length > 0;
+}
+
 export async function hasPriorStudioAccess(tx: Tx, userIds: string[], excludePurchaseId?: string) {
   const userId = { in: userIds };
   const evidence = await Promise.all([
+    hasPriorEventGuestCheckIn(tx, userIds),
     tx.sombleClientProfile.findFirst({ where: { userId, OR: [{ totalWorkouts: { gt: 0 } }, { lastWorkoutAt: { not: null } }] }, select: { id: true } }),
     tx.sombleTransaction.findFirst({ where: { userId, amountCents: { gt: 0 } }, select: { id: true } }),
     tx.commerceOrder.findFirst({ where: { userId, kind: 'EVENT', paidAt: { not: null } }, select: { id: true } }),
     tx.membership.findFirst({ where: { userId }, select: { id: true } }),
-    tx.purchase.findFirst({ where: { userId, paidAt: { not: null }, ...(excludePurchaseId ? { id: { not: excludePurchaseId } } : {}) }, select: { id: true } }),
+    hasPaidPurchase(tx, userIds, excludePurchaseId ? [excludePurchaseId] : [], false),
     tx.attendanceRecord.findFirst({ where: { userId, status: { in: ['ATTENDED', 'CHECKED_IN'] } }, select: { id: true } }),
     tx.booking.findFirst({ where: { userId, status: 'ATTENDED' }, select: { id: true } }),
   ]);
   return evidence.some(Boolean);
+}
+
+export async function isTwoWeekIntroEligible(tx: Tx, userIds: string[], excludePurchaseId?: string) {
+  const trials = await paidLegacyTrialPurchases(tx, userIds);
+  if (!trials.length) return !await hasPriorStudioAccess(tx, userIds, excludePurchaseId);
+
+  const lastPurchase = new Date(Math.max(...trials.map(trial => trial.paidAt.getTime())));
+  const { inactiveNow } = await legacyTrialInactivity(tx, userIds, lastPurchase, new Date());
+  if (!inactiveNow) return false;
+
+  const userId = { in: userIds };
+  const ignored = trials.filter(trial => trial.source === 'purchase').map(trial => trial.id);
+  if (excludePurchaseId) ignored.push(excludePurchaseId);
+  const importedTrials = trials.filter(trial => trial.source === 'somble').map(trial => trial.id);
+  const otherPlans = await Promise.all([
+    hasPaidPurchase(tx, userIds, ignored, true),
+    tx.sombleTransaction.findFirst({ where: {
+      userId, id: { notIn: importedTrials }, amountCents: { gt: 0 },
+      contentType: { in: ['Subscription', 'Classpack', 'Class pack', 'Membership'], mode: 'insensitive' },
+    }, select: { id: true } }),
+    // Renewals and imported membership payments do not always have a Purchase row.
+    tx.paymentRecord.findFirst({ where: {
+      amountCents: { gt: 0 }, status: { in: ['SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED'] },
+      OR: [
+        { userId, kind: 'MEMBERSHIP_RENEWAL' },
+        { membership: { userId, product: { kind: { notIn: ['INTRO_TRIAL', 'DROP_IN'] } } },
+          kind: 'PRODUCT_PURCHASE', OR: [{ purchaseId: null }, { purchaseId: { notIn: ignored } }] },
+        { membership: { userId }, kind: 'MEMBERSHIP_RENEWAL' },
+      ],
+    }, select: { id: true } }),
+  ]);
+  return !otherPlans.some(Boolean);
 }
 
 export function pendingIntro(tx: Tx, userIds: string[]) {

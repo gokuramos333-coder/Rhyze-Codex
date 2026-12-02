@@ -1,3 +1,4 @@
+import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { bookableCreditStart, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
 import Link from 'next/link';
 import { occurrenceDurationMinutes, occurrenceInstructorName, occurrenceTitle } from '@/lib/domain/schedule/occurrence-management';
@@ -62,27 +63,29 @@ export default async function MemberHomePage() {
       orderBy: { occurrence: { startAt: 'asc' } },
     }),
   ]);
+  const expiry = await legacyTrialExpiry(prisma, user.id, now, memberships, credits);
   const firstTrialClassAt = firstTrialBooking?.occurrence.startAt ?? null;
   const currentMembership = memberships.find((membership) =>
     membership.product.kind !== 'INTRO_TRIAL' ||
-    !introTrialIsExpired({
+    (!expiry.memberships.has(membership.id) && !introTrialIsExpired({
       activatedAt: membership.activatedAt,
       currentPeriodEnd: membership.currentPeriodEnd,
       firstClassAt: firstTrialClassAt,
       now,
-    }),
+    })),
   );
   const latestExpiredIntroTrial = memberships.find((membership) =>
     membership.product.kind === 'INTRO_TRIAL' &&
-    introTrialIsExpired({
+    (expiry.memberships.has(membership.id) || introTrialIsExpired({
       activatedAt: membership.activatedAt,
       currentPeriodEnd: membership.currentPeriodEnd,
       firstClassAt: firstTrialClassAt,
       now,
-    }),
+    })),
   );
   const creditBalances = availableCreditSummary(credits
     .filter((account) => {
+      if (expiry.creditAccounts.has(account.id)) return false;
       if (isTwoWeekAccount(account) && (account.sourcePurchase?.status !== 'PAID' || account.sourcePurchase?.refundedAmountCents)) return false;
       const membership = account.sourcePurchase?.membership;
       if (

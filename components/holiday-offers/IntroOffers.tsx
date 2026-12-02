@@ -15,10 +15,11 @@ export function IntroOffers({ signedIn = false, preview = false }: { signedIn?: 
   const review = useRef<HTMLDialogElement>(null);
   return <main className="offer-page intro-page">
     <section className="offer-hero"><div className="offer-wrap offer-hero-grid">
-      <div className="offer-hero-copy"><h1>Start your intro trial</h1><p>New to Rhyze? Choose how you’d like to spend your first two weeks in the studio.</p></div>
+      <div className="offer-hero-copy"><h1>Start your intro trial</h1><p>Choose how you’d like to spend two weeks in the studio.</p></div>
       <div className="intro-scene"><Image src="/classes-slideshow/slide-08.jpg" alt="Rhyze members moving together in a studio class" fill sizes="(min-width: 800px) 50vw, 100vw" /></div>
     </div></section>
-    <section className="gift-shop offer-wrap"><div className="offer-section-title"><h2>Choose your intro</h2><p className="offer-new">New clients only · One intro per person</p></div>
+    <section className="gift-shop offer-wrap"><div className="offer-section-title"><h2>Choose your intro</h2><p className="offer-new">Choose one offer per person</p></div>
+      <p className="intro-terms">These offers are open to new clients. If the $7 trial was your only paid studio plan, you can also choose an offer after 30 days away. If you never attended, the 30 days start on your purchase date.</p>
       <div className="offer-cards intro-cards">{intros.map(offer => <article className="offer-card" key={offer.title}>
         <h3>{offer.title}</h3><p className="offer-includes">{offer.includes}</p>
         <div className="offer-prices"><span>${offer.price}</span><span className="offer-regular">{offer.rate}</span></div>
@@ -28,7 +29,7 @@ export function IntroOffers({ signedIn = false, preview = false }: { signedIn?: 
       <p className="intro-terms">Your two weeks begin on the scheduled date of your first booked standard class. Both offers are one-time purchases. Cancel more than two hours before class to have your reserved intro class returned. Late cancellations and no-shows use a class on the three-class offer.</p>
     </section>
     {preview && <dialog className="offer-dialog" ref={review}>
-      <h2>Intro checkout preview</h2><p>New clients sign in or create an account and make one payment. Both offers begin on the scheduled date of the first booked standard class.</p>
+      <h2>Intro checkout preview</h2><p>Sign in or create an account and make one payment. Both offers begin on the scheduled date of the first booked standard class.</p>
       <button className="offer-card-button" onClick={() => review.current?.close()}>Back to intro options</button>
     </dialog>}
   </main>;

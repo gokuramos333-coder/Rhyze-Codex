@@ -1,6 +1,6 @@
 import { fulfillGiftCheckout } from '@/lib/gift-certificates/fulfillment';
-import { INTRO_ACCOUNT_PREFIX, isNewIntro } from '@/lib/domain/bookings/two-week-intro';
-import { hasPriorStudioAccess, introClientAccounts } from '@/lib/domain/bookings/intro-entitlement';
+import { INTRO_ACCOUNT_PREFIX, isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
+import { isTwoWeekIntroEligible, introClientAccounts } from '@/lib/domain/bookings/intro-entitlement';
 import { recordIntroPaymentReturn } from '@/lib/payments/intro-payment-return';
 import { bindEventPayment, retainedEventAdjustment, type EventCaptureProof } from './event-capture-evidence';
 import { lockCheckoutEvidence } from './black-friday-checkout';
@@ -458,7 +458,7 @@ async function fulfillProductPurchase(
         !action.paymentIntentId || action.subscriptionId || (prior.stripeCheckoutSessionId && prior.stripeCheckoutSessionId !== action.sessionId))
       throw Error('Intro checkout does not match its recorded one-time purchase.');
     if (prior.paidAt) return;
-    returnIntroPayment = await hasPriorStudioAccess(tx, await introClientAccounts(tx, prior.userId), prior.id);
+    returnIntroPayment = !await isTwoWeekIntroEligible(tx, await introClientAccounts(tx, prior.userId), prior.id);
   }
   const classTicket = classTicketBinding(prior?.policyAcceptance);
   if (classTicket && (action.amountCents !== classTicket.amountCents || action.currency !== 'usd')) {
@@ -476,7 +476,7 @@ async function fulfillProductPurchase(
       include: { product: true, membership: true },
     });
   }
-  const legacySaleClosed = prior?.product.kind === 'INTRO_TRIAL' && !prior.paidAt && !prior.product.isPublic &&
+  const legacySaleClosed = prior && isSevenDayFlyer(prior.product) && !prior.paidAt && !prior.product.isPublic &&
     prior.product.availabilityEnd && action.occurredAt >= prior.product.availabilityEnd;
   if (legacySaleClosed) {
     if (!action.paymentIntentId || action.subscriptionId || action.amountCents !== prior!.amountCents || action.currency !== prior!.currency)
@@ -498,6 +498,10 @@ async function fulfillProductPurchase(
         (prior.membership && !['ACTIVE', 'TRIALING'].includes(prior.membership.status)) ||
         prior.refundedAmountCents > 0 || ['REFUNDED', 'PARTIALLY_REFUNDED'].includes(prior.status)) return;
   }
+  // A second delivery may arrive after the inactivity cutoff. Keep the original
+  // settlement timestamp used to determine whether this paid week was forfeited.
+  const settledLegacyWeek = prior?.product.kind === 'INTRO_TRIAL' && prior.product.trialDays === 7 &&
+    prior.product.billingInterval === 'ONE_TIME' && prior.amountCents === 700 && prior.currency === 'usd' ? prior.paidAt : null;
   const settledNative =
     prior && (prior.product.kind === 'VIP' || prior.product.billingInterval !== 'ONE_TIME') && prior.paidAt ? prior : null;
   const financials = settledNative
@@ -508,7 +512,7 @@ async function fulfillProductPurchase(
     data: {
       status: settledNative?.status ?? 'PAID',
       ...financials,
-      paidAt: settledNative?.paidAt ?? action.occurredAt,
+      paidAt: settledNative?.paidAt ?? settledLegacyWeek ?? action.occurredAt,
       stripeCheckoutSessionId: action.sessionId,
       stripePaymentIntentId: settledNative
         ? settledNative.stripePaymentIntentId

@@ -1,3 +1,4 @@
+import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { bookableCreditStart, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
 import { GiftCreditList } from '@/components/member/GiftCreditList';
 import { requireArea } from '@/lib/auth/session';
@@ -50,7 +51,7 @@ const resultMessages: Record<string, string> = {
   processing: 'Your payment is confirmed and your access is still syncing. Please refresh this page in a moment.',
   cancelled: 'Checkout cancelled—nothing was charged.',
   unavailable: 'That plan is no longer available.',
-  'trial-ineligible': 'Intro offers are available once to new Rhyze clients only.',
+  'trial-ineligible': 'Each person may buy one of the new intro offers. You qualify if you are new, or if the $7 trial was your only paid studio plan and you have been away for at least 30 days.',
   'intro-checkout-pending': 'An intro checkout is already processing. Check your purchases or reopen your selected offer to continue.',
   'trial-policy': 'Review and accept the intro-trial cancellation and no-show policy before checkout.',
   'campaign-unavailable': 'That discount is disabled, not started, expired, or not valid for this product. New discounted checkouts must be authorized before the advertised sale end.',
@@ -78,11 +79,11 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
   const user = await requireArea('member');
   const now = new Date();
   // A URL success flag alone must not claim payment/activation succeeded.
-  const confirmedTrial = searchParams.result === 'success' && searchParams.session_id
+  const checkoutTrial = searchParams.result === 'success' && searchParams.session_id
     ? await prisma.purchase.findFirst({
         where: { userId: user.id, stripeCheckoutSessionId: searchParams.session_id, status: 'PAID',
           product: { kind: 'INTRO_TRIAL' }, membership: { status: 'TRIALING' } },
-        select: { id: true },
+        select: { membership: { select: { id: true } } },
       })
     : null;
   const [products, memberships, credits, firstTrialBooking] = await Promise.all([
@@ -144,31 +145,34 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
       orderBy: { occurrence: { startAt: 'asc' } },
     }),
   ]);
+  const expiry = await legacyTrialExpiry(prisma, user.id, now, memberships, credits);
+  const confirmedTrial = checkoutTrial?.membership && !expiry.memberships.has(checkoutTrial.membership.id);
   const firstTrialClassAt = firstTrialBooking?.occurrence.startAt ?? null;
   const recovery = eligibleRecovery(user, memberships, now);
   const requestedRecoveryMatches = !searchParams.recovery || searchParams.recovery === recoveryForUser(user.id)?.membershipId;
   const displayMemberships = memberships.filter((membership) =>
     ['ACTIVE', 'TRIALING', 'PAUSED', 'PAST_DUE'].includes(membership.status) &&
     (membership.product.kind !== 'INTRO_TRIAL' ||
-      !introTrialIsExpired({
+      (!expiry.memberships.has(membership.id) && !introTrialIsExpired({
         activatedAt: membership.activatedAt,
         currentPeriodEnd: membership.currentPeriodEnd,
         firstClassAt: firstTrialClassAt,
         now,
-      })),
+      }))),
   );
   const currentMembership = displayMemberships[0];
   const latestExpiredIntroTrial = memberships.find((membership) =>
     membership.product.kind === 'INTRO_TRIAL' &&
-    introTrialIsExpired({
+    (expiry.memberships.has(membership.id) || introTrialIsExpired({
       activatedAt: membership.activatedAt,
       currentPeriodEnd: membership.currentPeriodEnd,
       firstClassAt: firstTrialClassAt,
       now,
-    }),
+    })),
   );
   const creditBalances = availableCreditSummary(credits
     .filter((account) => {
+      if (expiry.creditAccounts.has(account.id)) return false;
       if (isTwoWeekAccount(account) && (account.sourcePurchase?.status !== 'PAID' || account.sourcePurchase?.refundedAmountCents)) return false;
       const membership = account.sourcePurchase?.membership;
       if (

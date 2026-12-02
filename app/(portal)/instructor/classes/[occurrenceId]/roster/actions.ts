@@ -5,6 +5,7 @@ import { renewalFunding } from '@/lib/domain/bookings/vip-renewal-reservation';
 import { isPurchasedGiftAccount, isSelectableGiftAccount, giftCreditAllowsOccurrence } from '@/lib/domain/credits/gift-credit';
 import { isTwoWeekAccount, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
 import { lockMembershipEntitlements } from '@/lib/domain/credits/entitlement-lock';
+import { legacyTrialBookingExpired } from '@/lib/domain/bookings/legacy-trial-access';
 import { restoredCancellationAt } from '@/lib/domain/bookings/restored-cancellation-at';
 import { notifyWaitlistOpening } from '@/lib/domain/bookings/waitlist';
 
@@ -148,8 +149,12 @@ export async function markAttendanceAction(formData: FormData): Promise<void> {
         if (current.occurrenceId !== occurrenceId) throw Error('renewal-unfunded');
         await assertVipRenewalAttendanceFunded(tx, current);
       }
-      const lockedBooking = await tx.booking.findUniqueOrThrow({where:{id:booking.id},include:{attendance:true}});
+      const lockedBooking = await tx.booking.findUniqueOrThrow({where:{id:booking.id},include:{attendance:true, occurrence: { select: { startAt: true } }}});
       if (lockedBooking.userId !== booking.userId || lockedBooking.occurrenceId !== occurrenceId || (lockedBooking.attendance?.updatedAt.getTime() ?? null) !== (booking.attendance?.updatedAt.getTime() ?? null)) throw Error('Attendance changed; reload the roster');
+      if (status === 'CHECKED_IN' && transition.action === 'SET' && lockedBooking.status !== 'ATTENDED' &&
+          lockedBooking.attendance?.status !== 'ATTENDED' && await legacyTrialBookingExpired(tx, lockedBooking, lockedBooking.occurrence.startAt)) {
+        redirect(attendanceRosterPath(actor.role, occurrenceId, 'legacy-trial-expired'));
+      }
       // Recheck the staff assignment after admission is locked, including native controls
       // used for a guest who has been linked to an account.
       const nativeCorrection = (lockedBooking.source === 'MEMBER' || lockedBooking.source === 'ADMIN_ADDED') &&

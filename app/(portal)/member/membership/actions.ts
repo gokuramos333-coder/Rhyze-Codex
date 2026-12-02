@@ -1,7 +1,8 @@
 'use server';
 import { discountCodeIsAmbiguous } from '@/lib/domain/discounts/namespace';
 import { startIntroCheckout } from '@/lib/payments/two-week-intro-checkout';
-import { isNewIntro } from '@/lib/domain/bookings/two-week-intro';
+import { isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
+import { parseTrialPolicyConsent } from '@/lib/domain/memberships/trial-policy-consent';
 import { runDiscountCheckout, DiscountCheckoutExpiryError } from '@/lib/domain/discounts/admission';
 import type Stripe from 'stripe';
 import { campaignCheckout, campaignValueQuote, ensureCampaignCoupon } from '@/lib/domain/discounts/campaign';
@@ -174,7 +175,7 @@ export async function startCheckoutAction(formData: FormData) {
       isProductActiveInWindow(product)
     )
   );
-  if (!product || !productIsAvailable || product.kind === 'INTRO_TRIAL') {
+  if (!product || !productIsAvailable || isSevenDayFlyer(product)) {
     redirect('/member/membership?result=unavailable');
   }
   const recovery = recoveryForUser(user.id);
@@ -203,6 +204,19 @@ export async function startCheckoutAction(formData: FormData) {
   }
 
   const twoWeekIntro = isNewIntro(product.id);
+  let trialPolicyConsent: ReturnType<typeof parseTrialPolicyConsent> | undefined;
+  if (product.kind === 'INTRO_TRIAL') {
+    try {
+      trialPolicyConsent = parseTrialPolicyConsent(formData.get('trialPolicyAccepted'));
+    } catch {
+      redirect('/member/membership?result=trial-policy');
+    }
+    const previousTrial = await prisma.membership.findFirst({
+      where: { userId: user.id, product: { kind: 'INTRO_TRIAL' } },
+      select: { id: true },
+    });
+    if (previousTrial) redirect('/member/membership?result=trial-ineligible');
+  }
   if (twoWeekIntro && referralCodeInput) redirect('/member/membership?result=referral-ineligible');
   if (!stripeIsConfigured() || (product.billingInterval !== 'ONE_TIME' && !product.stripePriceId)) redirect('/member/membership?result=stripe');
 
@@ -263,6 +277,7 @@ export async function startCheckoutAction(formData: FormData) {
       ? referralDiscountCents(product.priceCents)
       : 0;
   const purchaseData = {
+      ...trialPolicyConsent,
       userId: user.id,
       productId: product.id,
       amountCents: product.priceCents - discountCents,
@@ -339,7 +354,9 @@ export async function startCheckoutAction(formData: FormData) {
             userId: user.id,
           }),
       discounts: coupon ? [{ coupon: coupon.id }] : undefined,
-      success_url: `${origin}/member/membership?result=success&plan=${trackingPlan}&session_id={CHECKOUT_SESSION_ID}`,
+      success_url: product.kind === 'INTRO_TRIAL'
+        ? `${origin}/api/checkout/membership/success?session_id={CHECKOUT_SESSION_ID}&plan=${trackingPlan}`
+        : `${origin}/member/membership?result=success&plan=${trackingPlan}&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/member/membership?result=cancelled&plan=${trackingPlan}`,
     };
   };

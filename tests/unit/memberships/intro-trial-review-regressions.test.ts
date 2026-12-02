@@ -284,6 +284,8 @@ describe('intro trial review regressions', () => {
   it('still permits the initial Sales grant for an unmatched payment without an existing purchase', async () => {
     const f = fixture();
     vi.spyOn(Date, 'now').mockReturnValue(+new Date('2026-12-03T12:00:00Z'));
+    f.tx.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) =>
+      sql.join('').includes('pg_attribute') ? [{ available: false }] : []);
     for (const table of ['sombleClientProfile', 'sombleTransaction', 'commerceOrder', 'membership', 'purchase', 'attendanceRecord', 'booking']) {
       f.tx[table] = { ...f.tx[table], findFirst: async () => null };
     }

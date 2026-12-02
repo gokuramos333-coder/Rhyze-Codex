@@ -2,6 +2,8 @@
 import { authorizeNativeEventAdmission, singleEventCreditCovers } from '@/lib/payments/special-event-credit';
 import { specialEventIdentity, specialEventOfferMatches } from '@/lib/payments/black-friday-new-friend';
 import { bookableCreditStart, introAccountAllows, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
+import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
+import { memberTrialForBooking } from '@/lib/domain/bookings/member-booking-credits';
 import { activateIntroAccount } from '@/lib/domain/bookings/intro-entitlement';
 import { giftCreditAllowsOccurrence } from '@/lib/domain/credits/gift-credit';
 import { vipRenewalReservation, vipRenewalEntitlementInclude } from '@/lib/domain/bookings/vip-renewal-reservation';
@@ -141,9 +143,14 @@ export async function addMemberToClassAction(formData: FormData) {
       },
       orderBy: { createdAt: 'asc' },
     });
+    const expiry = await legacyTrialExpiry(tx, member.id, now, member.memberships, accounts, occurrence.startAt);
+    const trial = accounts.some(account => currentCreditProduct(account)?.kind === 'INTRO_TRIAL')
+      ? await memberTrialForBooking(tx, member.id, occurrence, now, expiry) : null;
     const creditAccount = prioritizeMemberEventCredits(accounts, occurrence.template).find((account) => {
+      if (expiry.creditAccounts.has(account.id)) return false;
       if (decemberOffer && !singleEventCreditCovers(account, now, occurrence.startAt)) return false;
       const productKind = currentCreditProduct(account)?.kind ?? null;
+      if (productKind === 'INTRO_TRIAL' && (!trial?.trialAccess?.allowed || account.sourcePurchaseId !== trial.trial?.purchaseId)) return false;
       const isEventCredit = eventCreditCanBook({
         label: account.label,
           occurrenceStartsAt: occurrence.startAt, now, validFrom: account.validFrom, validUntil: account.validUntil,

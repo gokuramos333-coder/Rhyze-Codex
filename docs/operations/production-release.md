@@ -78,6 +78,23 @@ financial activation. Include any new schema and mirrored migrations in scope.
 The comparison exits 1 on a hold or invalid input. An exit of 0 only completes
 this source comparison. The hosted checks and release approvals still apply.
 
+For the holiday release, the intro migration hides the seven-day $7 product
+and creates the $39 and $69 products inactive. Older application versions treat
+both new products as ordinary class packs. Keep them inactive until the new
+website and its financial operations have been verified and activated.
+
+Before opening the offers, check pending $7 purchases against their Stripe
+Checkout Sessions. Resolve payments that settled before the cutoff through the
+normal fulfillment process. Verify that any still-open sessions and in-flight
+requests have drained, including callbacks, the browser return and Stripe sync.
+An expired, unpaid Stripe Session with a pending local row cannot accept a
+payment. Preserve its history. Recheck this evidence at cutover.
+
+After verification, use Admin → Products to enable **Three-class intro** and
+**Unlimited two-week intro**. Confirm both prices and one-time terms through the
+public homepage and checkout. Verify certificate checkout, the paid order,
+printable delivery and recipient claim in the reviewed release procedure.
+
 ## Legacy local CLI procedure (explicit exception only)
 
 The following documents the older local upload path and its temporary PAT
@@ -100,6 +117,9 @@ npm exec --yes --package=netlify-cli@27.8.0 -- netlify --version
 # PLAN_CHANGE_TEST_DATABASE_URL uses membership_plan_test.
 # NEWSLETTER_TEST_DATABASE_URL uses rhyze_newsletter_preview (separate isolated
 # suite with synthetic fixtures and mocked/captured outbound email).
+# Create gift_payments_test, gift_redemption_test, intro_test and intro_guest_test
+# on the callback test cluster with the candidate's mirrored migrations applied.
+# The release runner derives their local URLs from CALLBACK_TEST_DATABASE_URL.
 # Only localhost/127.0.0.1 and those exact test databases are accepted.
 # TRIAL_TEST_DATABASE_DIR must identify your own cluster's absolute data directory;
 # the trial suite requires an explicit 127.0.0.1 port and checks server identity

@@ -1,3 +1,4 @@
+import { legacyTrialExpiryForMembers } from '@/lib/domain/bookings/legacy-trial-access';
 import { clientArchiveVisibilityWhere } from '@/lib/domain/accounts/client-archive';
 import Link from 'next/link';
 import { ContactStatusControl } from '@/components/newsletters/ContactStatusControl';
@@ -60,7 +61,7 @@ export default async function AdminMembersPage(
         : sort === 'joined-asc'
           ? ({ createdAt: 'asc' } as const)
           : ({ createdAt: 'desc' } as const);
-  const members = await prisma.user.findMany({
+  const profiles = await prisma.user.findMany({
     where: { AND: [buildClientDirectoryWhere({ q, source, plan, account, membership }), archiveWhere] },
     include: {
       sombleClientProfile: true,
@@ -70,7 +71,7 @@ export default async function AdminMembersPage(
         where: membership === 'active'
           ? qualifyingMembershipWhere
           : { status: { in: currentMembershipStatuses } },
-        include: { product: true },
+        include: { product: true, purchase: { select: { paidAt: true } } },
         orderBy: { createdAt: 'desc' },
       },
       attendanceRecords: { select: { status: true, checkedInAt: true } },
@@ -85,6 +86,8 @@ export default async function AdminMembersPage(
     orderBy,
     take: 200,
   });
+  const expiry = await legacyTrialExpiryForMembers(prisma, profiles, new Date());
+  const members = profiles.map(member => ({ ...member, memberships: member.memberships.filter(plan => !expiry.memberships.has(plan.id)) }));
   const [sombleTotal, nativeTotal, membershipPlans] = await Promise.all([
     prisma.sombleClientProfile.count(),
     prisma.user.count({

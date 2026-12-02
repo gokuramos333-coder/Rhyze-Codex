@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+import { legacyTrialExpiry, type LegacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { isTwoWeekAccount, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
 import { GIFT_CREDIT_PREFIX, giftCreditAllows } from '@/lib/domain/credits/gift-credit';
 import { ownerUnlimitedAccessAllows, type OwnerUnlimitedAccount } from '@/lib/domain/credits/owner-unlimited-access';
@@ -27,7 +29,8 @@ export function transferBookingAccessType(input: {
   });
 }
 
-export function transferEntitlementAllowed(input: {
+type TransferInput = {
+  expiry?: LegacyTrialExpiry;
   accessType: string;
   creditAccountId?: string | null;
   user: { creditAccounts?: OwnerUnlimitedAccount[]; role: string; status: string; instructorProfile: { isActive: boolean } | null; memberships: (VipEntitlementMembership & { activatedAt?: Date | null })[] };
@@ -35,7 +38,22 @@ export function transferEntitlementAllowed(input: {
   destinationIsEvent: boolean;
   destinationStartsAt: Date;
   now: Date;
-}) {
+};
+
+export function transferTrialExpiry(tx: Prisma.TransactionClient, user: TransferInput['user'] & { id: string }, now: Date, through: Date) {
+  return legacyTrialExpiry(tx, user.id, now, user.memberships, user.creditAccounts?.map(account => ({ label: account.label })), through);
+}
+
+export async function currentTransferEntitlementAllowed(
+  tx: Prisma.TransactionClient, input: TransferInput & { user: TransferInput['user'] & { id: string } },
+) {
+  const expiry = await transferTrialExpiry(tx, input.user, input.now, input.destinationStartsAt);
+  return transferEntitlementAllowed({ ...input, expiry });
+}
+
+export function transferEntitlementAllowed(input: TransferInput) {
+  const accountExpiry = input.creditAccountId && input.expiry?.creditAccounts.get(input.creditAccountId);
+  if (accountExpiry && accountExpiry <= input.destinationStartsAt) return false;
   if (input.user.status !== 'ACTIVE' || input.sourceIsEvent !== input.destinationIsEvent) return false;
   if (input.accessType === 'TWO_WEEK_INTRO' || isTwoWeekAccount({ id: input.creditAccountId ?? '' })) {
     const intro = input.user.creditAccounts?.find(account => account.id === input.creditAccountId);
@@ -50,7 +68,8 @@ export function transferEntitlementAllowed(input: {
   // or silently consume a different membership instead of its original trial.
   if (input.accessType === 'INTRO_TRIAL') return input.user.memberships.some(m => {
     const account = m.purchase?.creditAccount;
-    if (m.product.kind !== 'INTRO_TRIAL' || !['TRIALING', 'ACTIVE'].includes(m.status) ||
+    const trialExpiry = input.expiry?.memberships.get(m.id);
+    if ((trialExpiry && trialExpiry <= input.destinationStartsAt) || m.product.kind !== 'INTRO_TRIAL' || !['TRIALING', 'ACTIVE'].includes(m.status) ||
       !m.activatedAt || !m.currentPeriodEnd || !m.purchase?.paidAt ||
       !['PAID', 'PARTIALLY_REFUNDED'].includes(m.purchase.status) ||
       !account?.validUntil || !account.isUnlimited ||

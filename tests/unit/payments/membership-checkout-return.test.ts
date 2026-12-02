@@ -78,6 +78,7 @@ describe('membership checkout return', () => {
       id: 'product_intro',
       slug: 'intro-offer',
       kind: 'INTRO_TRIAL',
+      trialDays: 7,
       billingInterval: 'ONE_TIME',
       priceCents: 700,
       stripePriceId: 'price_intro',

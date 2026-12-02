@@ -1,5 +1,5 @@
 import { INTRO_ACCOUNT_PREFIX, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
-import { eligibleMemberBookingCredits, memberTrialForBooking } from '@/lib/domain/bookings/member-booking-credits';
+import { memberBookingAccess } from '@/lib/domain/bookings/member-booking-credits';
 import { vipRenewalEntitlementInclude } from '@/lib/domain/bookings/vip-renewal-reservation';
 import { instructorStandardClassAccess } from '@/lib/domain/bookings/booking-rules';
 import { BIRTHDAY_CLASS_PREFIX, isSelectableGiftAccount } from '@/lib/domain/credits/gift-credit';
@@ -65,8 +65,9 @@ export default async function NewBookingPage(
   const member = offerAccount ? await prisma.user.findUnique({
     where: { id: user.id }, include: { instructorProfile: true, memberships: { include: vipRenewalEntitlementInclude } },
   }) : null;
-  const { trialAccess } = member ? await memberTrialForBooking(prisma, user.id, occurrence, now) : { trialAccess: null };
-  const credits = member ? await eligibleMemberBookingCredits(prisma, user.id, occurrence, now, member.memberships, specialEvent, trialAccess?.allowed === true) : [];
+  const { eligible: credits } = member
+    ? await memberBookingAccess(prisma, user.id, occurrence, now, member.memberships, specialEvent)
+    : { eligible: [] };
   const instructorAccess = instructorStandardClassAccess({ user: member, isEvent: occurrence.template.isEvent });
 
   return (

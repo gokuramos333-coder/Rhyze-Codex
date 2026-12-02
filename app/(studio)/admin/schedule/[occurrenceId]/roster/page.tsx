@@ -1,3 +1,4 @@
+import { legacyTrialExpiryForMembers } from '@/lib/domain/bookings/legacy-trial-access';
 import { requireArea } from '@/lib/auth/session';
 import { EventPaymentReview } from '@/components/attendance/EventPaymentReview';
 import { blackFridayStaffAction } from './black-friday-actions';
@@ -17,6 +18,7 @@ import { occurrenceAdminDateTimeLabel } from '@/lib/domain/schedule/occurrence-d
 import { addMemberToClassAction, addOwnerComplimentaryBookingAction } from './actions';
 
 const addMemberMessages: Record<string, { text: string; tone: 'success' | 'error' | 'info' }> = {
+  'legacy-trial-expired': { text: 'The $7 trial does not cover this class. The reservation is still on the roster. Review the member’s available credit or replacement intro. If the member chooses to cancel, staff can add them again using valid access.', tone: 'error' },
   'member-added': { text: 'Member added using eligible class access. VIP reservations up to seven days after renewal remain pending renewal until payment succeeds.', tone: 'success' },
   'member-ambiguous': { text: 'More than one active client matches. Enter the exact email for the intended client.', tone: 'error' },
   'member-waiver': { text: 'The member must sign the current required waiver and cancellation policy before booking.', tone: 'error' },
@@ -60,9 +62,8 @@ export default async function AdminRosterPage(props: {
             include: {
               memberships: {
                 where: { status: { in: ['ACTIVE', 'TRIALING', 'PAUSED', 'PAST_DUE'] } },
-                include: { product: true },
+                include: { product: true, purchase: { select: { paidAt: true } } },
                 orderBy: { createdAt: 'desc' },
-                take: 1,
               },
             },
           },
@@ -96,11 +97,13 @@ export default async function AdminRosterPage(props: {
     }),
   ]);
   const ledgerByBooking = new Map(ledgerEntries.map((entry) => [entry.bookingId, entry]));
+  const expiry = await legacyTrialExpiryForMembers(prisma, ordinaryBookings.map(booking => booking.user), new Date());
   const rosterBookings = ordinaryBookings.map((booking) => {
-    const membership = booking.user.memberships[0];
+    const membership = booking.user.memberships.find(plan => !expiry.memberships.has(plan.id));
     const imported = importedBookingParty(booking.policySnapshot);
     const payment = rosterPaymentDetails({
       bookingSource: booking.source,
+      bookedAccessType: (booking.policySnapshot as { accessType?: string } | null)?.accessType,
       currentPlanName: membership?.product.name || null,
       currentPlanKind: membership?.product.kind || null,
       reservedCreditLabel: ledgerByBooking.get(booking.id)?.creditAccount.label || null,

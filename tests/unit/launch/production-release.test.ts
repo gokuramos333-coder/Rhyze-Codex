@@ -257,6 +257,20 @@ describe('release input and production isolation', () => {
       }),
     ).toThrow();
   });
+  it('runs holiday checkout, eligibility and redemption suites on the callback test cluster', () => {
+    const env = releaseTestEnvironment({
+      ...localEnv,
+      GIFT_PAYMENT_TEST_DATABASE_URL: 'postgresql://production.invalid/customer_data',
+    });
+    for (const [key, database] of Object.entries({
+      GIFT_PAYMENT_TEST_DATABASE_URL: 'gift_payments_test',
+      GIFT_REDEMPTION_TEST_DATABASE_URL: 'gift_redemption_test',
+      INTRO_TEST_DATABASE_URL: 'intro_test',
+      INTRO_GUEST_TEST_DATABASE_URL: 'intro_guest_test',
+    })) {
+      expect(env[key]).toBe('postgresql://tester@127.0.0.1:55439/' + database);
+    }
+  });
   it('retains an explicit owned trial cluster directory and rejects missing or relative declarations', () => {
     expect(releaseTestEnvironment(localEnv).TRIAL_TEST_DATABASE_DIR).toBe('/private/tmp/owned-trial-cluster');
     for (const directory of [undefined, '', 'relative/cluster', '/']) {

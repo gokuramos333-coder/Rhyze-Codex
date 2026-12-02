@@ -2,6 +2,7 @@ import type { ProductKind } from '@prisma/client';
 
 export function rosterPaymentDetails(input: {
   bookingSource: string;
+  bookedAccessType?: string;
   currentPlanName: string | null;
   currentPlanKind: ProductKind | null;
   reservedCreditLabel: string | null;
@@ -27,7 +28,7 @@ export function rosterPaymentDetails(input: {
       currentPlan,
     };
   }
-  if (input.currentPlanKind === 'INTRO_TRIAL') {
+  if (input.bookedAccessType === 'INTRO_TRIAL' || (!input.bookedAccessType && input.currentPlanKind === 'INTRO_TRIAL')) {
     return { paymentMethod: '$7 intro trial', currentPlan };
   }
   return { paymentMethod: 'Account access', currentPlan };
