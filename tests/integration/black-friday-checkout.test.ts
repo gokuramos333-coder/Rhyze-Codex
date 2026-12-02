@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import Stripe from 'stripe';
 import { manageBlackFridayTicket } from '@/lib/payments/black-friday-management';
 import { vipMonthlyBenefitWindowForDate } from '@/lib/domain/credits/vip-monthly-benefits';
-import { beforeAll, afterAll, expect, it, vi } from 'vitest';
+import { beforeAll, afterAll, expect, it, onTestFinished, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { bookingAccessType } from '@/lib/domain/bookings/booking-access';
@@ -362,6 +362,8 @@ async function waitForLock(){
  throw Error('Expected competing real PostgreSQL writer to wait');
 }
 it.each(['booking','cancellation'])('FINAL-03 actual booking/cancellation race: %s wins the fence',async winner=>{
+ vi.useFakeTimers({toFake:['Date']}).setSystemTime(now);
+ onTestFinished(() => { vi.useRealTimers(); });
  await emptySeats();const u=await user('Action race');const expiry=new Date('2026-12-01');
  const credit=await db.creditAccount.create({data:{userId:u,label:'Event credit — original',validFrom:new Date('2026-01-01'),validUntil:expiry,entries:{create:{type:'GRANT',quantity:1}}}});
  const {addMemberToClassAction}=await import('@/app/(studio)/admin/schedule/[occurrenceId]/roster/actions');
@@ -441,6 +443,8 @@ it('FINAL-03 cancellation failure rolls back original credit, reminder, attendan
  await db.classOccurrence.update({where:{id:occurrenceId},data:{status:'SCHEDULED'}});
 });
 it('routes the enabled pair request to a $40 two-seat checkout and projects both paid names',async()=>{
+ vi.useFakeTimers({toFake:['Date']}).setSystemTime(now);
+ onTestFinished(() => { vi.useRealTimers(); });
  await emptySeats();
  const originalBuyer=buyer;buyer=await user('Route Buyer');
  try{
