@@ -237,8 +237,11 @@ export function CallbackScheduler({ kind = 'general' }: { kind?: CallbackKind })
                 01 / Choose your day & time
               </p>
               <p className="mb-5 text-xs leading-relaxed text-rhyze-cream/65">
-                All times are Eastern (New Jersey). Callbacks start at 9:00 AM
-                every day. Available within the next 30 days, with at least one
+                All times are Eastern (New Jersey).{' '}
+                {kind === 'membership'
+                  ? 'Membership calls are available from 10:00 AM to 9:00 PM daily.'
+                  : 'Callbacks start at 9:00 AM every day.'}{' '}
+                Available within the next 30 days, with at least one
                 hour&apos;s notice. Class and event times, plus a 15-minute
                 buffer, are excluded.
               </p>

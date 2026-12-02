@@ -47,6 +47,12 @@ async function selectAndFill() {
   });
 }
 describe('callback calendar', () => {
+  it('shows the daily membership call hours on the founder booking form', async () => {
+    render(<CallbackScheduler kind="membership" />);
+    expect(await screen.findByText(/10:00 AM to 9:00 PM daily/)).toBeTruthy();
+    expect(screen.queryByText(/Callbacks start at 9:00 AM/)).toBeNull();
+  });
+
   it('confirms a winter evening on the Eastern date, not the next UTC date', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,

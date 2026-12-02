@@ -147,6 +147,19 @@ describe.skipIf(!url)(
       ).rejects.toMatchObject({ code: 'slot_unavailable' });
       expect(await db.callbackRequest.count()).toBe(0);
     });
+    it('rechecks studio-wide conflicts and daily boundaries for weekend membership calls', async () => {
+      const request = input({ kind: 'membership', startAt: '2026-09-27T00:45:00.000Z' }); // Saturday, 8:45 PM Eastern
+      const { days } = await getCallbackAvailability(db, now, 'membership');
+      expect(days.find(day => day.date === '2026-09-26')!.slots).toContain(request.startAt);
+      for (const startAt of ['2026-09-26T13:45:00.000Z', '2026-09-27T01:00:00.000Z']) {
+        await expect(reserveCallback(db, { ...request, startAt }, null, now))
+          .rejects.toMatchObject({ code: 'slot_unavailable' });
+      }
+      await db.classOccurrence.create({
+        data: { templateId: prefix, startAt: new Date('2026-09-27T00:50Z'), endAt: new Date('2026-09-27T01:30Z'), capacity: 25 },
+      });
+      await expect(reserveCallback(db, request, null, now)).rejects.toMatchObject({ code: 'slot_unavailable' });
+    });
     it('allows cancelled classes but rejects closed hours, insufficient notice and distant dates', async () => {
       await db.classOccurrence.create({
         data: {

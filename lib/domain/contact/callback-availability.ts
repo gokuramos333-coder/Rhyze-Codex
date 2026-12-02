@@ -11,6 +11,7 @@ export const CALLBACK_BUFFER_MINUTES = 15;
 export const CALLBACK_NOTICE_MINUTES = 60;
 export const CALLBACK_DAYS = 30;
 const CALLBACK_OPEN_MINUTE = 9 * 60;
+const MEMBERSHIP_CALL_HOURS = { openMinute: 10 * 60, closeMinute: 21 * 60 };
 const MINUTE = 60_000;
 
 type Interval = { startAt: Date; endAt: Date };
@@ -74,9 +75,9 @@ export function buildCallbackAvailability(
   const days = Array.from({ length: CALLBACK_DAYS }, (_, offset) => {
     const date = addLocalDays(firstDate, offset);
     const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
-    const hours = site.hours.find((item) =>
-      (item.weekdays as readonly number[]).includes(weekday),
-    )!;
+    const hours = kind === 'membership'
+      ? MEMBERSHIP_CALL_HOURS
+      : site.hours.find((item) => (item.weekdays as readonly number[]).includes(weekday))!;
     const openMinute = Math.max(hours.openMinute, CALLBACK_OPEN_MINUTE);
     const opening = zonedLocalDateTimeToDate(
       `${date}T${String(openMinute / 60).padStart(2, '0')}:00`,

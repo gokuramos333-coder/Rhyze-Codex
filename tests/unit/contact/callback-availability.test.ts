@@ -16,6 +16,25 @@ const slots = (
   )!.slots;
 
 describe('callback availability', () => {
+  it('offers 10-minute membership calls from 10 AM to 9 PM Eastern all seven days', () => {
+    const { days, durationMinutes } = buildCallbackAvailability(now, [], [], 'membership');
+    expect(durationMinutes).toBe(10);
+    for (const day of days.slice(0, 7)) {
+      const opening = Date.parse(day.date + 'T10:00:00-04:00');
+      const lastStart = Date.parse(day.date + 'T20:45:00-04:00');
+      expect(day.slots).toHaveLength(44);
+      expect(day.slots[0]).toBe(new Date(opening).toISOString());
+      expect(day.slots.at(-1)).toBe(new Date(lastStart).toISOString());
+    }
+  });
+
+  it('keeps membership call hours in New Jersey time when the clocks change', () => {
+    const { days } = buildCallbackAvailability(new Date('2026-10-31T08:00Z'), [], [], 'membership');
+    expect(days[0].slots[0]).toBe('2026-10-31T14:00:00.000Z');
+    expect(days[1].slots[0]).toBe('2026-11-01T15:00:00.000Z');
+    expect(days[1].slots.at(-1)).toBe('2026-11-02T01:45:00.000Z');
+  });
+
   it('offers 15-minute calls from 9 AM until the weekday closing time', () => {
     const monday = slots('2026-09-21');
     expect(monday).toHaveLength(44);
