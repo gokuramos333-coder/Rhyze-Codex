@@ -178,7 +178,7 @@ describe.skipIf(!database)('guest gift checkout and signed settlement', () => {
           }),
         ],
       }),
-      { idempotencyKey: 'gift-checkout:' + row.id },
+      { idempotencyKey: 'gift-checkout:' + row.id, timeout: 10000, maxNetworkRetries: 0 },
     );
     expect(
       (await post('checkout.session.completed', session, undefined, false))
@@ -609,6 +609,22 @@ describe.skipIf(!database)('guest gift checkout and signed settlement', () => {
       );
     expect((await call(input, 'http://other.example')).status).toBe(403);
     expect((await call({ ...input, amount: 1 })).status).toBe(400);
+    vi.stubEnv('RHYZE_FINANCIAL_DEPLOY_ID', 'c'.repeat(24));
+    vi.stubEnv('RHYZE_FINANCIAL_SOURCE_SHA', 'b'.repeat(40));
+    expect((await call(input)).status).toBe(503);
+    expect(create).not.toHaveBeenCalled();
+    expect(await db.giftCertificateOrder.count({ where: { requestKey: input.requestKey } })).toBe(0);
+    vi.stubEnv('RHYZE_FINANCIAL_DEPLOY_ID', 'a'.repeat(24));
+    await db.$executeRaw`UPDATE "FinancialRelease" SET "enabledDeployId" = NULL, "sourceSha" = NULL,
+      "evidenceHash" = NULL, "activatedAt" = NULL WHERE id = 'rhyze'`;
+    try {
+      expect((await call(input)).status).toBe(503);
+      expect(create).not.toHaveBeenCalled();
+      expect(await db.giftCertificateOrder.count({ where: { requestKey: input.requestKey } })).toBe(0);
+    } finally {
+      await db.$executeRaw`UPDATE "FinancialRelease" SET "enabledDeployId" = repeat('a', 24), "sourceSha" = repeat('b', 40),
+        "evidenceHash" = repeat('e', 64), "activatedAt" = now() WHERE id = 'rhyze'`;
+    }
     expect((await call(input)).status).toBe(200);
     expect(create).toHaveBeenCalledOnce();
     retrieve.mockResolvedValue({
