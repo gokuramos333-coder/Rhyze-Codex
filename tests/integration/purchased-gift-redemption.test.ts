@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { prepareBirthdayGifts } from '@/lib/domain/birthdays/birthday-class';
+import { BIRTHDAY_CLASS_PREFIX } from '@/lib/domain/credits/gift-credit';
 import { holdGiftForAdjustment } from '@/lib/gift-certificates/fulfillment';
 import { giftCodeHash, issueGiftCredentials } from '@/lib/gift-certificates/secrets';
 import { endOfGiftWindow } from '@/lib/gift-certificates/dates';
@@ -164,5 +166,21 @@ describe.skipIf(!process.env.GIFT_REDEMPTION_TEST_DATABASE_URL)('paid gift claim
     expect(await balance(classes)).toBe(3);
     expect(await db.membership.findUniqueOrThrow({ where: { id: monthly.id } })).toEqual(monthly);
   });
-
+  it('honors the last birthday class date at booking and when the studio subsequently moves the class', async () => {
+    vi.stubEnv('BIRTHDAY_GIFT_ENABLED', 'true');
+    vi.stubEnv('BIRTHDAY_GIFT_START_AT', '2026-12-01T00:00:00Z');
+    await db.memberProfile.update({ where: { userId: member }, data: { birthdayGiftOptInAt: now, dateOfBirth: new Date('2000-12-02T12:00Z') } });
+    expect(await prepareBirthdayGifts(db, now, undefined, member)).toMatchObject({ granted: 1, queued: 0 });
+    const creditId = BIRTHDAY_CLASS_PREFIX + '2026:' + member;
+    const category = await db.classCategory.create({ data: { name: prefix+'birthday', slug: prefix+'birthday' } });
+    const template = await db.classTemplate.create({ data: { categoryId: category.id, name: 'Birthday class', description: 'Fixture', slug: prefix+'birthday', durationMinutes: 50, defaultCapacity: 8, tags: [], equipment: [] } });
+    const last = await db.classOccurrence.create({ data: { templateId: template.id, startAt: new Date('2026-12-31T16:00Z'), endAt: new Date('2026-12-31T17:00Z'), capacity: 8 } });
+    await booking(last.id, creditId, 'confirmed');
+    await db.classOccurrence.update({ where: {id:last.id}, data: { startAt: new Date('2027-01-01T16:00Z'), endAt: new Date('2027-01-01T17:00Z') } });
+    const booked = await db.booking.findUniqueOrThrow({ where: { occurrenceId_userId: { occurrenceId: last.id, userId: member } } });
+    actor.id = staff; actor.role = 'OWNER';
+    const checkIn = new FormData(); checkIn.set('occurrenceId', last.id); checkIn.set('bookingId', booked.id); checkIn.set('status','CHECKED_IN');
+    await expect(markAttendanceAction(checkIn)).rejects.toThrow('outside the gift');
+    expect(await db.attendanceRecord.count({ where: { bookingId: booked.id } })).toBe(0);
+  });
 });

@@ -38,6 +38,7 @@ export async function POST(request: Request) {
       sender: process.env.EMAIL_FROM,
       replyTo: config.replyTo,
       postalAddress: config.postalAddress,
+      weekly: process.env.MEMBER_ABSENCE_WEEKLY_ENABLED === 'true',
       outreachEnabled: process.env.MEMBER_ABSENCE_OUTREACH_ENABLED === 'true',
       // Exact owner-approved initial recipients; the allowance expires after its Eastern day.
       historicalUserIds:

@@ -59,6 +59,7 @@ export function safeLink(value: string) {
     return false;
   }
 }
+const newsletterFont = z.enum(['Arial', 'Georgia', 'Verdana', 'Trebuchet MS']);
 export const blockSchema = z.object({
   id: z.string().min(1).max(100),
   type: z.enum([
@@ -79,6 +80,7 @@ export const blockSchema = z.object({
   alt: z.string().max(300).default(''),
   thumbnailUrl: z.string().max(2000).optional(),
   occurrenceId: z.string().max(100).optional(),
+  font: newsletterFont.optional(),
   fontSize: z.number().int().min(12).max(48).default(16),
   weight: z.enum(['normal', 'bold']).default('normal'),
   align: z.enum(['left', 'center', 'right']).default('left'),
@@ -90,9 +92,8 @@ export const blockSchema = z.object({
 });
 export const documentSchema = z.object({
   version: z.literal(1),
-  font: z
-    .enum(['Arial', 'Georgia', 'Verdana', 'Trebuchet MS'])
-    .default('Arial'),
+  font: newsletterFont.default('Arial'),
+  headerTagline: z.string().min(1).max(100).optional(),
   background: color.default('#f4f0df'),
   accent: color.default('#ff5c45'),
   blocks: z.array(blockSchema).min(1).max(40),

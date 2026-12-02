@@ -90,7 +90,7 @@ export default function RootLayout({
         >
           Skip to content
         </a>
-        <SiteChrome>{children}</SiteChrome>
+        <SiteChrome birthdaySignup={process.env.BIRTHDAY_GIFT_ENABLED === 'true'}>{children}</SiteChrome>
       </body>
     </html>
   );

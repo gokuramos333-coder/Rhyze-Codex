@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/Button';
 
 const footerNav = primaryNav;
 
-export function Footer() {
+export function Footer({ birthdaySignup = false }: { birthdaySignup?: boolean }) {
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'ok' | 'err'>(
     'idle',
@@ -177,6 +177,7 @@ export function Footer() {
               </p>
             )}
           </form>
+          {birthdaySignup && <Link href="/birthday" className="mt-4 inline-block text-sm text-rhyze-gold underline">Sign up for your birthday class</Link>}
         </div>
       </div>
 

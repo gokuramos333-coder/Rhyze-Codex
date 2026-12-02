@@ -1,4 +1,5 @@
 'use server';
+import { runBirthdayGifts } from '@/lib/domain/birthdays/run-birthday-class';
 
 import { headers } from 'next/headers';
 import {
@@ -83,6 +84,7 @@ export async function updateProfileAction(formData: FormData): Promise<void> {
   const user = await requireArea('member');
   try {
     await updateProfile(prisma, user.id, formData);
+    await runBirthdayGifts(user.id);
   } catch {
     redirect('/member/profile?error=profile');
   }

@@ -1140,6 +1140,7 @@ model MemberProfile {
   region                String?
   postalCode            String?
   country               String    @default("US")
+  birthdayGiftOptInAt   DateTime?
   dateOfBirth           DateTime?
   emergencyContactName  String?
   emergencyContactPhone String?

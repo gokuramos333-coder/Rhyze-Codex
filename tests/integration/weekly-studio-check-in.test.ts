@@ -1,0 +1,64 @@
+import { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { ABSENCE_OWNERS, WEEKLY_ABSENCE_TEMPLATE, absenceStillDeliverable, loadAbsenceMembers, prepareAbsenceFollowUp } from '@/lib/domain/engagement/member-absence';
+import { emailTemplateCatalog } from '@/lib/notifications/email-templates';
+import type { Customer } from '@/lib/newsletters/domain';
+
+describe.skipIf(!process.env.INTRO_TEST_DATABASE_URL)('weekly check-in scheduling on disposable Postgres', () => {
+  it('counts event visits, ignores future reservations, rechecks elapsed time and protects against uncertain sends', async () => {
+    const url = new URL(process.env.INTRO_TEST_DATABASE_URL!);
+    if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.pathname !== '/intro_test') throw Error('Use a local disposable intro_test database.');
+    const db = new PrismaClient({ datasourceUrl: url.href });
+    try {
+      expect(await db.$queryRaw`SELECT current_database() AS db`).toEqual([{ db: 'intro_test' }]);
+      const nonce = randomUUID();
+      const day = 86400000;
+      const visit = new Date(Date.UTC(2127 + Math.floor(Math.random() * 6000), 2, 1, 17));
+      const at = (days: number, extra = 0) => new Date(+visit + days * day + extra);
+      await db.user.upsert({ where: { email: ABSENCE_OWNERS[0] }, create: { email: ABSENCE_OWNERS[0], role: 'OWNER', status: 'ACTIVE' }, update: {} });
+      const member = await db.user.create({ data: { email: nonce + '@example.invalid', name: 'Studio Test', status: 'ACTIVE' } });
+      const category = await db.classCategory.create({ data: { name: 'Test', slug: nonce } });
+      const template = await db.classTemplate.create({ data: { name: 'Event', slug: nonce, categoryId: category.id, description: '', isEvent: true, durationMinutes: 60, defaultCapacity: 8, tags: [], equipment: [] } });
+      const occurrence = (days: number) => db.classOccurrence.create({ data: { templateId: template.id, startAt: at(days), endAt: at(days, 3600000), capacity: 8 } });
+      const first = await occurrence(0);
+      await db.attendanceRecord.create({ data: { userId: member.id, occurrenceId: first.id, status: 'CHECKED_IN', checkedInAt: at(0, 60000) } });
+      const future = await occurrence(60);
+      await db.booking.create({ data: { userId: member.id, occurrenceId: future.id } });
+      const customers = [{ id: member.id, email: member.email, name: member.name, membership: 'Active', accountStatus: 'ACTIVE', consent: 'OPTED_IN', suppression: null, doNotContact: false }] as Customer[];
+      const run = (date: Date, weekly = true) => prepareAbsenceFollowUp(db, { now: date, enabledAt: at(10), weekly, outreachEnabled: true, customers, origin: 'https://example.invalid', sender: 'studio@example.invalid', replyTo: 'studio@example.invalid', postalAddress: 'Test studio' });
+      const campaigns = () => db.emailCampaign.findMany({ where: { templateType: WEEKLY_ABSENCE_TEMPLATE, recipients: { some: { userId: member.id } } }, orderBy: { createdAt: 'asc' }, include: { recipients: true } });
+      expect((await loadAbsenceMembers(db, at(7), true)).some(p => p.id === member.id)).toBe(false);
+      expect((await loadAbsenceMembers(db, at(7, 60000), true)).some(p => p.id === member.id)).toBe(true);
+      await run(at(10), false);
+      expect(await campaigns()).toHaveLength(0);
+      await Promise.all([run(at(11)), run(at(11))]);
+      const ownerReport = await db.emailMessage.findFirstOrThrow({ where: { template: 'ADMIN_ABSENCE_REPORT', scheduledFor: at(11) } });
+      const presentation = emailTemplateCatalog.ADMIN_ABSENCE_REPORT.present(ownerReport.payload as Record<string, unknown>);
+      expect(presentation.paragraphs.join(' ')).toContain('Classes and events');
+      expect(presentation.paragraphs.join(' ')).not.toContain('one automated message per absence');
+      const [firstMail] = await campaigns();
+      expect(firstMail.subject).toContain('We miss moving with you');
+      expect(await absenceStillDeliverable(db, firstMail.sentSnapshot, at(11))).toBe(true);
+      await db.newsletterRecipient.update({ where: { id: firstMail.recipients[0].id }, data: { status: 'UNKNOWN' } });
+      await run(at(20));
+      expect(await campaigns()).toHaveLength(1);
+      await db.newsletterRecipient.update({ where: { id: firstMail.recipients[0].id }, data: { status: 'ACCEPTED', acceptedAt: at(20, 60000) } });
+      await run(at(27));
+      expect(await campaigns()).toHaveLength(1);
+      await run(at(28));
+      const secondMail = (await campaigns())[1];
+      expect(secondMail).toBeDefined();
+      const returned = await occurrence(28);
+      await db.attendanceRecord.create({ data: { userId: member.id, occurrenceId: returned.id, status: 'ATTENDED' } });
+      expect(await absenceStillDeliverable(db, secondMail.sentSnapshot, at(28))).toBe(false);
+      await db.newsletterRecipient.update({ where: { id: secondMail.recipients[0].id }, data: { status: 'EXCLUDED' } });
+      customers[0].consent = 'OPTED_OUT';
+      await run(at(35));
+      expect(await campaigns()).toHaveLength(2);
+      customers[0].consent = 'OPTED_IN';
+      await run(at(36));
+      expect(await campaigns()).toHaveLength(3);
+    } finally { await db.$disconnect(); }
+  });
+});

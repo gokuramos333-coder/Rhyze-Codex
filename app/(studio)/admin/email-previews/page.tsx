@@ -89,6 +89,7 @@ export default async function AdminEmailPreviewsPage(
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-6xl tracking-wider">EMAIL PREVIEWS</h1>
+          <Link className="text-rhyze-gold underline" href="/admin/email-previews/studio">Preview the weekly check-in and birthday class emails</Link>
           <p className="mt-2 max-w-3xl text-sm font-bold text-rhyze-black/55">
             Review the exact Rhyze design, approve each template, and send yourself an isolated test without releasing queued customer emails.
           </p>
