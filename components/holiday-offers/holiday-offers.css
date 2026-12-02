@@ -26,11 +26,9 @@
 .offer-hero-copy h1 { margin: 0; max-width: 8em; font-size: clamp(72px,7.9vw,118px); line-height: .91; letter-spacing: -.012em; }
 .offer-hero-copy p { max-width: 32em; font-size: clamp(15px,1.32vw,18px); line-height: 1.6; margin: 17px 0 0; }
 .offer-pill { display: inline-flex; align-items: center; gap: 13px; padding: 12px 18px; border-radius: 999px; background: var(--ink); color: white; font-weight: 650; font-size: 13px; text-decoration: none; margin-top: 22px; }
-.gift-scene, .intro-scene { overflow: hidden; position: relative; min-height: 308px; display: grid; place-items: center; isolation: isolate; background: #965833; }
-.gift-scene-photo,.intro-scene img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%; }
-.gift-scene-shade { position: absolute; inset: 0; background: linear-gradient(110deg,#3c220a30,#54200d68 85%); }
-.gift-paper-stack { position: relative; width: min(75%,395px); transform: rotate(-5deg); margin-block: 30px; }
-.gift-paper-stack::before { position: absolute; inset: 0; content: ''; background: #df8455; transform: translate(8px,7px) rotate(3deg); box-shadow: 1px 8px 14px #0003; }
+.intro-scene { overflow: hidden; position: relative; min-height: 308px; display: grid; place-items: center; isolation: isolate; background: #965833; }
+.intro-scene img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%; }
+.gift-certificate-photo { display: block; width: 100%; height: auto; box-shadow: 0 8px 24px #39251e26; }
 .gift-paper-frame { width: 100%; container-type: inline-size; }
 .gift-paper {
   --certificate-gold: #ffd360;
@@ -102,13 +100,13 @@
 .printable-gift { padding-block: 20px; }
 @media (max-width: 840px) {
   .offer-cards { gap: 10px; } .offer-card { padding: 16px; } .offer-card-head { display: grid; }
-  .offer-hero-grid { gap: 20px; } .gift-scene, .intro-scene { min-height: 245px; }
+  .offer-hero-grid { gap: 20px; } .intro-scene { min-height: 245px; }
 }
 @media (max-width: 680px) {
   .offer-hero-grid, .gift-notes, .offer-cards { grid-template-columns: 1fr; }
   .offer-hero-grid { padding-block: 24px; gap: 19px; } .offer-hero-copy h1 { font-size: clamp(58px,15vw,87px); max-width: none; }
   .offer-hero-copy p { margin-top: 8px; } .offer-pill { margin-top: 15px; }
-  .gift-scene, .intro-scene { min-height: 205px; } .gift-paper-stack { width: min(68%,260px); }
+  .intro-scene { min-height: 205px; }
   .offer-section-title { align-items: flex-start; flex-direction: column; gap: 8px; }
   .gift-shop { padding-block: 27px 35px; } .offer-card { padding: 19px; }
   .offer-card-head { display: flex; } .offer-card h3 { font-size: 30px; }

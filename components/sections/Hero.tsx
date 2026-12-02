@@ -83,7 +83,7 @@ export function Hero() {
         >
           <div>
             <Button href="/intro-offers" size="lg">
-              Start Your Intro Trial <ArrowRight className="h-4 w-4" />
+              Start your Intro Trial <ArrowRight className="h-4 w-4" />
             </Button>
             <p className="mt-2 text-xs text-rhyze-cream/60">
               Activates with first booked class · Valid for two weeks

@@ -106,11 +106,15 @@ export function GiftOffers({ preview = false, signedIn = false, purchase, reques
           <p>Give them time on the studio floor. Choose a mix of classes and events, or treat them to an event pass.</p>
           <a className="offer-pill" href="#gift-packages">Choose a gift <ArrowDown size={17} aria-hidden /></a>
         </div>
-        <div className="gift-scene" aria-label="Rhyze Full Studio Pass gift certificate">
-          <Image src="/classes-slideshow/slide-11.jpg" alt="" fill sizes="(min-width: 800px) 50vw, 100vw" className="gift-scene-photo" />
-          <div className="gift-scene-shade" />
-          <div className="gift-paper-stack" aria-hidden="true"><GiftCertificate gift={giftPackages[0]} recipient="Jordan Sample" purchasedAt={samplePurchase} /></div>
-        </div>
+        <Image
+          src="/brand/gift-certificate-sample.webp"
+          alt="Sample Rhyze Full Studio Pass gift certificate for Jordan Sample, with eight standard classes and six studio events."
+          width={1448}
+          height={880}
+          sizes="(max-width: 680px) 90vw, (max-width: 1248px) 48vw, 565px"
+          priority
+          className="gift-certificate-photo"
+        />
       </div>
     </section>
     {purchase === 'success' && <p className="offer-wrap gift-return" role="status">Thank you for your gift order. Once your payment is confirmed, we’ll email your printable certificate to the address you provided.</p>}
