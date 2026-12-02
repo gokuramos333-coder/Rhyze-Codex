@@ -4,14 +4,15 @@ import { renderNewsletter } from '@/lib/newsletters/render';
 import { site } from '@/lib/site';
 
 type StudioCampaignId = 'weekly-check-in' | 'birthday-class';
+const studioMantra = '“In Rhythm, We Rise”';
 export function studioCampaignDraft(id: StudioCampaignId, birthdayUseBy = '') {
   const drafts = [
     {
       id: 'weekly-check-in', label: 'Seven-day check-in',
       subject: 'We miss moving with you, {{first_name}} 💛',
       previewText: 'Find a class that fits your week.',
-      heading: 'There’s a spot for you on the floor.',
-      body: 'Hey {{first_name}},\n\nIt’s been a little while since we’ve seen you at Rhyze. If your week has been full, we get it. Whenever you’re ready for a little time for yourself, we’d love to move with you again.\n\nNeed help picking a class? Hit reply and tell us what you’re in the mood for.',
+      heading: 'There’s a spot for you on the floor!',
+      body: 'Hey {{first_name}}!\n\nIt’s been a little while since we’ve seen you at Rhyze. If your week has been full, we get it. Whenever you’re ready for a little time for yourself, we’d love to move with you again.\n\nNeed help picking a class? Hit reply and tell us what you’re in the mood for.',
       cta: 'Find my next class', href: '/schedule',
     },
     {
@@ -24,12 +25,17 @@ export function studioCampaignDraft(id: StudioCampaignId, birthdayUseBy = '') {
     },
   ];
   const draft = drafts.find(item => item.id === id)!;
-  const document = documentSchema.parse({version: 1, accent: '#f7a928', blocks: [
-      {id: 'heading', type: 'heading', text: draft.heading},
-      {id: 'body', type: 'text', text: draft.body},
-      {id: 'button', type: 'button', text: draft.cta, url: draft.href},
-      {id: 'signoff', type: 'text', text: 'In rhythm, we rise,\nVanessa & Melissa\nRhyze Fitness'},
-    ]});
+  const letterStyle = {font: 'Georgia', padding: 20};
+  const document = documentSchema.parse({
+    version: 1, accent: '#f7a928',
+    headerTagline: studioMantra,
+    blocks: [
+      {id: 'heading', type: 'heading', text: draft.heading, ...letterStyle, fontSize: 32},
+      {id: 'body', type: 'text', text: draft.body, ...letterStyle, fontSize: 18},
+      {id: 'button', type: 'button', text: draft.cta, url: draft.href, padding: 20},
+      {id: 'signoff', type: 'text', text: studioMantra + '\nVanessa & Melissa\nRhyze Fitness', ...letterStyle},
+    ],
+  });
   return { ...draft, document };
 }
 
