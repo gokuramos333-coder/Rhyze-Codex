@@ -794,15 +794,37 @@ async function actionFixture(
   actionHooks.db = actionClient();
   const f = await fixture();
   await db.$executeRaw`DELETE FROM "FinancialReview" WHERE "paymentRecordId"=${f.payment.id}`;
-  const amount = ['roster', 'member-cancel'].includes(path) ? 1000 : 500;
+  const transfer = path === 'reschedule' || path === 'instructor-transfer';
+  const amount = transfer ? 500 : 1000;
+  const creditAccountId = transfer ? randomUUID() : null;
+  if (creditAccountId) {
+    // The original class purchase is independent of the transfer fee under review.
+    const userId = f.booking.userId;
+    const paidAt = new Date(Date.now() - 86_400_000);
+    const stripePaymentIntentId = randomUUID();
+    await db.purchase.create({
+      data: {
+        user: { connect: { id: userId } },
+        product: { create: { name: 'Single Class', description: 'Synthetic standalone class',
+          slug: randomUUID(), kind: 'DROP_IN', includedCredits: 1, priceCents: 2500 } },
+        status: 'PAID', amountCents: 2500, paidAt, stripePaymentIntentId,
+        paymentRecords: { create: { userId, kind: 'PRODUCT_PURCHASE', status: 'SUCCEEDED',
+          amountCents: 2500, occurredAt: paidAt, stripeEventId: randomUUID(), stripePaymentIntentId } },
+        creditAccount: { create: { id: creditAccountId, userId, label: 'Single Class', validFrom: paidAt,
+          entries: { create: [
+            { type: 'GRANT', quantity: 1, reason: 'Purchase' },
+            { type: 'RESERVE', quantity: -1, bookingId: f.booking.id },
+          ] } } },
+      },
+    });
+  }
   const booking = await db.booking.update({
     where: { id: f.booking.id },
     data: {
       policySnapshot: {
-        accessType: ['roster', 'member-cancel'].includes(path)
-          ? 'INTRO_TRIAL'
-          : 'STANDARD',
+        accessType: transfer ? 'STANDARD' : 'INTRO_TRIAL',
         accessProductKind: 'DROP_IN',
+        ...(creditAccountId ? { creditAccountId } : {}),
       },
     },
   });
