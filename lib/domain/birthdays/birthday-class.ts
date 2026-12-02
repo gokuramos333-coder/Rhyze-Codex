@@ -45,8 +45,8 @@ async function birthdayMember(db: DB, userId: string, now: Date) {
   const email = normalizeEmail(user.email);
   const subscriber = await db.newsletterLead.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
   const birthdayOptIn = Boolean(user.memberProfile?.birthdayGiftOptInAt && user.memberProfile.birthdayGiftOptInAt <= now);
-  if (!user.memberships.length && !subscriber && !birthdayOptIn) return null;
   const signedUp = birthdayOptIn || Boolean(subscriber) || user.leadProfile?.consent === 'OPTED_IN';
+  if (!user.memberships.length && !signedUp) return null;
   const optedOut = user.notificationPreference?.marketingEmail === false || user.leadProfile?.consent === 'OPTED_OUT' || user.leadProfile?.doNotContact;
   const suppression = signedUp && !optedOut ? await db.marketingSuppression.findUnique({ where: { email }, select: { email: true } }) : null;
   return { user, email, canEmail: signedUp && !optedOut && !suppression };

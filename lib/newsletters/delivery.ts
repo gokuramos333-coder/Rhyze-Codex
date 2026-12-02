@@ -190,7 +190,8 @@ export async function runNewsletterBatch() {
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
           },
           tags: [
-            { name: 'campaign_id', value: latest.id },
+            // Annual birthday campaign IDs contain colons, which Resend rejects in tag values.
+            ...(birthdayGift ? [] : [{ name: 'campaign_id', value: latest.id }]),
             { name: 'recipient_id', value: recipient.id },
           ],
         },

@@ -8,6 +8,7 @@ import { studioCampaignDraft } from '@/lib/domain/engagement/campaign-previews';
 const url = process.env.GIFT_REDEMPTION_TEST_DATABASE_URL;
 if (url && (!['localhost','127.0.0.1'].includes(new URL(url).hostname) || new URL(url).pathname !== '/gift_redemption_test')) throw Error('Local disposable test database required.');
 const db = new PrismaClient({ datasourceUrl: url ?? 'postgresql://localhost/gift_redemption_test' });
+vi.mock('@/lib/db/prisma', () => ({ get prisma() { return db; } }));
 const prefix = 'birthday-' + randomUUID();
 const day = new Date('2028-02-29T15:00Z');
 const mail = { approverEmail: 'melissa@rhyzefit.com', sender: 'studio@example.test', replyTo: 'hello@example.test', postalAddress: 'Studio address', origin: 'https://example.test' };
@@ -41,6 +42,45 @@ describe.skipIf(!url)('annual birthday gifts on native PostgreSQL', () => {
     expect(await prepareBirthdayGifts(db,day,mail,birthdayOnly)).toMatchObject({ granted: 1, queued: 1 });
     expect(await db.newsletterLead.findUnique({ where: { email: birthdayOnly+'@example.test' } })).toBeNull();
   });
+  it('sends a birthday once with provider-valid tags and the original annual campaign ID', async () => {
+    enable();
+    vi.stubEnv('BIRTHDAY_GIFT_START_AT', '2008-01-01T00:00:00Z');
+    vi.stubEnv('NEWSLETTER_DELIVERY_ENABLED', 'true');
+    vi.stubEnv('EMAIL_DELIVERY_ENABLED', 'true');
+    vi.stubEnv('NEWSLETTER_CAPTURE', 'false');
+    vi.stubEnv('RESEND_API_KEY', 'local-provider-fixture');
+    vi.stubEnv('EMAIL_FROM', mail.sender);
+    const birthday = new Date('2008-02-29T15:00:00Z');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(birthday);
+    const requests: { tags: { name: string; value: string }[]; key: string | null }[] = [];
+    vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+      const { tags } = JSON.parse(String(options.body));
+      requests.push({ tags, key: new Headers(options.headers).get('Idempotency-Key') });
+      const valid = tags.every(({ name, value }: { name: string; value: string }) =>
+        [name, value].every(tag => /^[A-Za-z0-9_-]{1,256}$/.test(tag)),
+      );
+      return valid ? Response.json({ id: randomUUID() }) :
+        Response.json({ name: 'validation_error', message: 'Invalid tag' }, { status: 422 });
+    });
+    try {
+      const { runNewsletterBatch } = await import('@/lib/newsletters/delivery');
+      await prepareBirthdayGifts(db, birthday, mail, subscriber);
+      const campaignId = 'birthday-class-email:2008:' + subscriber;
+      const recipient = await db.newsletterRecipient.findFirstOrThrow({ where: { campaignId } });
+      expect(await runNewsletterBatch()).toMatchObject({ accepted: 1 });
+      await prepareBirthdayGifts(db, birthday, mail, subscriber);
+      expect(await runNewsletterBatch()).toMatchObject({ accepted: 0 });
+      expect(requests).toHaveLength(1);
+      expect(requests[0].key).toBe('newsletter/' + recipient.id);
+      expect(requests[0].tags).toContainEqual({ name: 'recipient_id', value: recipient.id });
+      expect(await db.newsletterRecipient.findUniqueOrThrow({ where: { id: recipient.id } }))
+        .toMatchObject({ campaignId, status: 'ACCEPTED', attempts: 1 });
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
   it('grants once per account and year even on retries/date edits; suppresses only marketing and honors actual studio dates', async () => {
     enable();
     const runs = await Promise.all([1,2,3].map(() => prepareBirthdayGifts(db, day, mail, member)));
@@ -63,5 +103,21 @@ describe.skipIf(!url)('annual birthday gifts on native PostgreSQL', () => {
     await db.memberProfile.update({ where: { userId: member }, data: { dateOfBirth: new Date('2000-03-01T12:00Z') } });
     expect(await prepareBirthdayGifts(db,new Date('2028-03-01T16:00Z'),mail,member)).toMatchObject({ granted: 0, queued: 0 });
     expect(birthdayClassWindow(new Date('2028-03-01T02:00Z')).day).toBe('2028-02-29');
+  });
+  it('honors a linked CRM opt-in and rechecks suppressions and opt-outs before dispatch', async () => {
+    enable();
+    const email = prefix + 'crm@example.test';
+    const { id } = await db.user.create({ data: {
+      email, memberProfile: { create: { dateOfBirth: new Date('2000-02-29T12:00:00Z') } },
+      leadProfile: { create: { consent: 'OPTED_IN', consentSource: 'Recorded newsletter consent', consentAt: day } },
+    } });
+    expect(await prepareBirthdayGifts(db, day, mail, id)).toMatchObject({ granted: 1, queued: 1 });
+    const campaign = await db.emailCampaign.findUniqueOrThrow({ where: { id: 'birthday-class-email:2028:' + id } });
+    expect(await birthdayStillDeliverable(db, campaign.sentSnapshot, day)).toBe(true);
+    await db.marketingSuppression.create({ data: { email, reason: 'Unsubscribed', source: 'Fixture' } });
+    expect(await birthdayStillDeliverable(db, campaign.sentSnapshot, day)).toBe(false);
+    await db.marketingSuppression.delete({ where: { email } });
+    await db.customerLeadProfile.update({ where: { userId: id }, data: { consent: 'OPTED_OUT' } });
+    expect(await birthdayStillDeliverable(db, campaign.sentSnapshot, day)).toBe(false);
   });
 });
