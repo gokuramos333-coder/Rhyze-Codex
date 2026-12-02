@@ -14,11 +14,11 @@ describe('class booking membership surface', () => {
     expect(page).toContain('credit');
   });
 
-  it('lets same-month single standard class credits unlock booking without an active membership', () => {
+  it('lets unexpired single standard class credits unlock booking without an active membership', () => {
     expect(page).toContain('eligibleCreditAccounts');
     expect(page).toContain('standardSingleClassCreditCanBook');
     expect(page).toContain('hasUnlimitedAccess ||\n    availableCredits > 0');
-    expect(page).toContain('valid for 1 month');
+    expect(page).toContain('singleClassValidityCopy');
     expect(page).not.toContain('activeMembership && (hasUnlimitedAccess || availableCredits > 0)');
   });
 });

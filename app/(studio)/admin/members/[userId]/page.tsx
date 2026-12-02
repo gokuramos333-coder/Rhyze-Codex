@@ -1,3 +1,4 @@
+import { applySingleClassCreditWindows } from '@/lib/domain/credits/single-class-credit';
 import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { ClientArchiveControls } from '@/components/admin/ClientArchiveControls';
 import { getClientArchive } from '@/lib/domain/accounts/client-archive';
@@ -24,7 +25,7 @@ import { prisma } from '@/lib/db/prisma';
 import { requireArea } from '@/lib/auth/session';
 import { AccountIdentityForm } from '@/components/domain/accounts/AccountIdentityForm';
 import { updateAdminAccountNameAction, requestAdminAccountEmailChangeAction } from './identity-actions';
-import { creditAccountCanBook } from '@/lib/domain/bookings/booking-rules';
+import { creditAccountCanBook, isStandaloneSingleClassPurchase } from '@/lib/domain/bookings/booking-rules';
 import { vipCreditAccountCanBook, vipEntitlementInclude } from '@/lib/domain/credits/vip-access';
 import { adminClientStatus } from '@/lib/admin/client-status';
 import { AdminStatusBadge } from '@/components/admin/AdminStatusBadge';
@@ -294,7 +295,8 @@ export default async function AdminMemberDetailPage(
       productKind: membership.product.kind,
     }),
   );
-  const creditBalances = availableCreditSummary(member.creditAccounts
+  const credits = applySingleClassCreditWindows(member.creditAccounts, now);
+  const creditBalances = availableCreditSummary(credits
     .filter((account) => {
       if (expiry.creditAccounts.has(account.id)) return false;
       const membership = account.sourcePurchase?.membership;
@@ -323,9 +325,11 @@ export default async function AdminMemberDetailPage(
     creditBalances,
     currentMembership?.product.kind,
   );
-  const activeCredits = member.creditAccounts
+  const activeCredits = credits
     .map((account) => ({
       ...account,
+      applyBy: isStandaloneSingleClassPurchase(account.sourcePurchase?.product.kind, account.sourcePurchase?.policyAcceptance) && account.validUntil
+        ? new Date(+account.validUntil - 1) : account.validUntil,
       balance: account.entries.reduce((sum, entry) => sum + entry.quantity, 0),
       restored: account.entries.some(
         (entry) =>
@@ -673,7 +677,7 @@ export default async function AdminMemberDetailPage(
             ) : (
               <div key={credit.id} className="border-l-4 border-rhyze-orange bg-orange-50 p-4">
                 <p className="text-xs font-black uppercase tracking-widest text-rhyze-coral">{credit.label}</p>
-                <p className="mt-1 text-sm font-bold">{credit.isUnlimited ? 'Unlimited standard classes' : `${credit.balance} credit available`} · apply by {date(credit.validUntil)}</p>
+                <p className="mt-1 text-sm font-bold">{credit.isUnlimited ? 'Unlimited standard classes' : `${credit.balance} credit available`} · apply by {date(credit.applyBy)}</p>
                 {credit.restored && <p className="mt-1 text-xs font-bold text-rhyze-black/50">Restored rollover credit</p>}
               </div>
             )

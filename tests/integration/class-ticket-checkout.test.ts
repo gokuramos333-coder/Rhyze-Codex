@@ -40,20 +40,22 @@ describe.skipIf(!url)('occurrence-bound class payment fulfillment on PostgreSQL'
     expect(await db.creditLedgerEntry.findMany({ where: { creditAccountId: `${member}-unrelated` } })).toMatchObject([{ type: 'GRANT', quantity: 3, bookingId: null }]);
     expect(await db.attendanceRecord.count({ where: { userId: member } })).toBe(0);
   }
-  it('grants one unreserved credit that a $25 plan buyer can use for a standard class in the purchase month', async () => {
+  it('grants one unreserved $25 Single Class through the third calendar month, using the original settlement', async () => {
     const f = await fixture('pay-per-class', false);
     await db.purchase.create({ data: { id: f.purchase, userId: f.member, productId: product, amountCents: 2500 } });
     const paidAt = new Date('2099-10-01T12:00:00Z');
     const payment = f.event(2500);
     payment.created = paidAt.getTime() / 1000;
     await db.$transaction(tx => processStripeEvent(tx, payment));
-    await db.$transaction(tx => processStripeEvent(tx, payment));
+    const replay = { ...payment, id: payment.id + '-replay', created: payment.created + 10 * 86400 };
+    await db.$transaction(tx => processStripeEvent(tx, replay));
     const paid = await db.purchase.findUniqueOrThrow({ where: { id: f.purchase }, include: {
       membership: true, creditAccount: { include: { entries: true } },
     } });
-    expect(paid).toMatchObject({ status: 'PAID', amountCents: 2500, membership: null, policyAcceptance: null,
-      creditAccount: { isUnlimited: false, entries: [{ type: 'GRANT', quantity: 1, bookingId: null }] },
+    expect(paid).toMatchObject({ status: 'PAID', amountCents: 2500, paidAt, membership: null, policyAcceptance: null,
+      creditAccount: { validFrom: paidAt, validUntil: new Date('2100-01-02T05:00:00Z'), isUnlimited: false, entries: [{ type: 'GRANT', quantity: 1, bookingId: null }] },
     });
+    expect(await db.paymentRecord.findMany({ where: { purchaseId: f.purchase } })).toMatchObject([{ occurredAt: paidAt }]);
     expect(await db.booking.count({ where: { userId: f.member } })).toBe(0);
     const occurrence = await db.classOccurrence.findUniqueOrThrow({ where: { id: f.ticket.occurrenceId },
       include: { template: true, instructor: true },
@@ -62,8 +64,26 @@ describe.skipIf(!url)('occurrence-bound class payment fulfillment on PostgreSQL'
       (await memberBookingAccess(db, f.member, candidate, paidAt, [], false)).eligible.map(account => account.id);
     expect(await eligible(occurrence)).toContain(paid.creditAccount!.id);
     expect(await eligible({ ...occurrence, template: { ...occurrence.template, isEvent: true } })).not.toContain(paid.creditAccount!.id);
-    expect(await eligible({ ...occurrence, startAt: new Date('2099-11-01T18:00Z'), endAt: new Date('2099-11-01T19:00Z') })).not.toContain(paid.creditAccount!.id);
+    expect(await eligible({ ...occurrence, startAt: new Date('2099-11-01T18:00Z'), endAt: new Date('2099-11-01T19:00Z') })).toContain(paid.creditAccount!.id);
+    expect(await eligible({ ...occurrence, startAt: new Date('2100-01-02T05:00Z'), endAt: new Date('2100-01-02T06:00Z') })).not.toContain(paid.creditAccount!.id);
     await unchangedUnrelated(f.member);
+  });
+  it.each(['refund', 'dispute'])('keeps a reversed standalone Single Class ineligible after a delayed success (%s)', async reversal => {
+    const f = await fixture('standalone-' + reversal, false);
+    await db.purchase.create({ data: { id: f.purchase, userId: f.member, productId: product, amountCents: 2500 } });
+    const payment = f.event(2500);
+    await db.$transaction(tx => processStripeEvent(tx, payment));
+    const adjustment = { id: f.purchase + '-adjust', type: reversal === 'refund' ? 'charge.refunded' : 'charge.dispute.created',
+      data: { object: { payment_intent: f.purchase + '-pi', amount: 2500, amount_refunded: 2500, refunded: true } },
+    } as unknown as Stripe.Event;
+    await db.$transaction(tx => processStripeEvent(tx, adjustment));
+    await db.$transaction(tx => processStripeEvent(tx, { ...payment, id: payment.id + '-late', created: payment.created + 86400 }));
+    const receipt = await db.purchase.findUniqueOrThrow({ where: { id: f.purchase }, include: { creditAccount: { include: { entries: true } } } });
+    expect(receipt).toMatchObject({ status: reversal === 'refund' ? 'REFUNDED' : 'FAILED', paidAt: now,
+      creditAccount: { entries: [{ type: 'GRANT', quantity: 1 }] } });
+    expect(await db.paymentRecord.findMany({ where: { purchaseId: f.purchase } })).toMatchObject([{ status: reversal === 'refund' ? 'REFUNDED' : 'DISPUTED' }]);
+    expect(standardSingleClassCreditCanBook({ productKind: 'DROP_IN', purchaseStatus: receipt.status, refundedAmountCents: receipt.refundedAmountCents,
+      paidAt: receipt.paidAt, occurrenceStartsAt: now, isEvent: false })).toBe(false);
   });
   afterAll(async () => {
     await db.auditLog.deleteMany({ where: { entityId: { startsWith: prefix } } });

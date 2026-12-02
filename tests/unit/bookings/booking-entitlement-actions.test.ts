@@ -64,6 +64,23 @@ it('reserves only the renewal-week Saturday with durable contingent VIP funding 
 });
 
 describe.each([['self', bookOccurrenceAction], ['admin', addMemberToClassAction]] as const)('%s booking entitlement', (_label, action) => {
+  it.each([
+    ['last day', '2026-05-01T03:59:59.999Z', 1, true],
+    ['following day', '2026-05-01T04:00Z', 1, false],
+    ['spent single', '2026-05-01T03:59:59.999Z', 0, false],
+  ] as const)('checks legacy standalone single-class access on the %s before spending', async (_name, startsAt, balance, allowed) => {
+    const f = fixture(false, 'MEMBER');
+    vi.setSystemTime(new Date('2026-04-22T12:00Z'));
+    f.occurrence.startAt = new Date(startsAt);
+    f.occurrence.endAt = new Date(+f.occurrence.startAt + 50 * 60_000);
+    f.accounts.splice(0, f.accounts.length, { id: 'legacy-single', isUnlimited: false, label: 'Single Class', validUntil: null,
+      entries: [{ quantity: 1 }, { quantity: balance - 1 }], sourcePurchase: { status: 'PAID', refundedAmountCents: 0,
+        paidAt: new Date('2026-02-01T02:00Z'), product: { kind: 'DROP_IN', includedCredits: 1 } } });
+    await expect(action(f.form)).rejects.toThrow(allowed ? /confirmed|member-added/ : /access|member-no-credit/);
+    if (allowed) expect(mocks.tx.creditLedgerEntry.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ data: expect.objectContaining({ creditAccountId: 'legacy-single', quantity: -1 }) }));
+    else expect(mocks.tx.creditLedgerEntry.create).not.toHaveBeenCalled();
+  });
   it('books a November Tricia event with the existing monthly credit once', async () => {
     const f = fixture(true, 'MEMBER');
     vi.setSystemTime(new Date('2026-11-02T17:00Z'));
@@ -288,6 +305,31 @@ describe.each([['member', rescheduleMemberBookingAction], ['instructor', transfe
     const form = new FormData(); form.set('bookingId', 'booking'); form.set('destinationId', 'destination'); form.set('occurrenceId', 'class');
     return { ...f, booking, transferForm: form };
   }
+  it.each(['last-day', 'expired', 'funding-missing', 'refunded-during-request'] as const)(
+    'checks the original single-class reservation before moving the booking (%s)', async scenario => {
+      const f = transferFixture({ accessType: 'STANDARD', accessProductKind: 'DROP_IN' });
+      const paidAt = new Date('2026-07-03T20:00Z');
+      const credit = { id: 'single', label: 'Single Class', validFrom: paidAt, validUntil: null,
+        sourcePurchase: { product: { kind: 'DROP_IN' }, paidAt, status: 'PAID', refundedAmountCents: 0 } };
+      Object.assign(f.user, { creditAccounts: scenario === 'funding-missing' ? [] : [credit] });
+      mocks.tx.creditLedgerEntry.findFirst.mockResolvedValue({ creditAccount: credit });
+      const startsAt = new Date(scenario === 'expired' ? '2026-10-04T04:00Z' : '2026-10-04T03:59:59.999Z');
+      mocks.tx.classOccurrence.findFirst.mockResolvedValue({ ...f.occurrence, id: 'destination', startAt: startsAt, endAt: new Date(+startsAt + 50 * 60_000) });
+      if (scenario === 'refunded-during-request') {
+        mocks.tx.user.findUnique.mockResolvedValueOnce(f.user).mockResolvedValue({ ...f.user, creditAccounts: [
+          { ...credit, sourcePurchase: { ...credit.sourcePurchase, status: 'REFUNDED' } },
+        ] });
+      }
+      // An unrelated historic trial cannot veto a booking made with the member's own paid credit.
+      if (scenario === 'last-day') mocks.tx.membership.findFirst.mockImplementation(async ({ where }: any) =>
+        where.product?.kind === 'INTRO_TRIAL' ? { activatedAt: new Date('2026-08-01T12:00Z') } : null);
+      await expect(transfer(f.transferForm)).rejects.toThrow(scenario === 'last-day' ? /rescheduled|transfer=complete/ : /reschedule-destination|error=destination/);
+      if (scenario === 'last-day') expect(mocks.tx.booking.update).toHaveBeenCalledOnce();
+      else expect(mocks.tx.booking.update).not.toHaveBeenCalled();
+      expect(mocks.tx.creditLedgerEntry.create).not.toHaveBeenCalled();
+      expect(mocks.charge).not.toHaveBeenCalled();
+    },
+  );
   it('rejects a manual-assignment transfer at expiry before fees or booking mutation', async () => {
     const f = transferFixture({ accessType: 'STANDARD', accessProductKind: 'MONTHLY_UNLIMITED', creditAccountId: 'gift-credit' });
     const giftEnd = new Date('2026-09-30T16:00Z');

@@ -1,3 +1,5 @@
+import { applySingleClassCreditWindows } from '@/lib/domain/credits/single-class-credit';
+import { singleClassValidityCopy } from '@/lib/catalog/membership-copy';
 import { giftCreditAllowsOccurrence } from '@/lib/domain/credits/gift-credit';
 import { bookableCreditStart, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
 import { paidEventDisplayCounts } from '@/lib/domain/bookings/paid-event-display';
@@ -77,7 +79,7 @@ export default async function BookingPage(
   if (!cls) notFound();
   const session = await auth();
   const now = new Date();
-  const [occurrence, bookingProducts, currentUser, creditAccounts] = await Promise.all([
+  const [occurrence, bookingProducts, currentUser, accounts] = await Promise.all([
     prisma.classOccurrence.findFirst({
       where: {
         template: { slug: params.slug },
@@ -142,6 +144,7 @@ export default async function BookingPage(
         })
       : Promise.resolve([]),
   ]);
+  const creditAccounts = applySingleClassCreditWindows(accounts, now);
   const expiry = currentUser ? await legacyTrialExpiry(prisma, currentUser.id, now, currentUser.memberships, creditAccounts, occurrence?.startAt ?? now) : null;
   const activeMembership = currentUser?.memberships.find(m => !expiry?.memberships.has(m.id) &&
     ['ACTIVE', 'TRIALING'].includes(m.status) && (!m.currentPeriodEnd || m.currentPeriodEnd > now));
@@ -535,7 +538,7 @@ export default async function BookingPage(
                   <p className="mt-1 text-sm text-rhyze-cream/60">
                     {occurrenceTicketDestination
                       ? 'One ticket for this class and date only.'
-                      : 'Purchase one credit for this class, valid for 1 month.'}
+                      : singleClassValidityCopy}
                   </p>
                 </div>
                 <span className="font-display text-3xl text-rhyze-gold">

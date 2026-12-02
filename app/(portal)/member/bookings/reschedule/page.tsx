@@ -11,7 +11,7 @@ import { RescheduleClassPicker } from '@/components/member/RescheduleClassPicker
 import { rescheduleMemberBookingAction } from './actions';
 import { bookingAccessType } from '@/lib/domain/bookings/booking-access';
 import { vipEntitlementInclude } from '@/lib/domain/credits/vip-access';
-import { transferEntitlementAllowed, transferTrialExpiry } from '@/lib/domain/transfers/transfer-entitlement';
+import { transferCreditReference, transferEntitlementAllowed, transferTrialExpiry } from '@/lib/domain/transfers/transfer-entitlement';
 
 export default async function MemberReschedulePage(
   props: { searchParams: Promise<{ booking?: string }> },
@@ -41,6 +41,7 @@ export default async function MemberReschedulePage(
       select: { product: { select: { kind: true } } },
     }),
   ]);
+  const creditReference = transferCreditReference(booking.policySnapshot, reservation);
   const accessType = bookingAccessType({
     policySnapshot: booking.policySnapshot,
     bookingSource: booking.source,
@@ -71,7 +72,7 @@ export default async function MemberReschedulePage(
     (item) => item._count.bookings + item.historicalSignupCount + (item.pendingTicketSeats ?? 0) < item.capacity &&
       transferEntitlementAllowed({ expiry,
         accessType,
-        creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,
+        ...creditReference,
         user: booking.user, sourceIsEvent: booking.occurrence.template.isEvent,
         destinationIsEvent: item.template.isEvent, destinationSlug: item.template.slug, destinationStartsAt: item.startAt, now: new Date(),
       }),

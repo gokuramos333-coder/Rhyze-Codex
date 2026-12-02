@@ -6,6 +6,7 @@ export const transferCreditAccountsInclude = {
   where: {
     OR: [
       { id: { startsWith: INTRO_ACCOUNT_PREFIX } },
+      { sourcePurchase: { product: { kind: 'DROP_IN' } } },
       { sourcePurchaseId: null, label: { contains: 'VIP complimentary event credit', mode: 'insensitive' } },
       { sourcePurchaseId: null, label: { startsWith: 'Somble · Intro Offer 7-Days · ' } },
       { sourcePurchaseId: null, id: { startsWith: OWNER_UNLIMITED_PREFIX }, isUnlimited: true },
@@ -14,7 +15,7 @@ export const transferCreditAccountsInclude = {
   },
   select: {
     id: true,
-    sourcePurchase: { select: { status: true, refundedAmountCents: true } },
+    sourcePurchase: { select: { status: true, refundedAmountCents: true, paidAt: true, policyAcceptance: true, product: { select: { kind: true } } } },
     label: true,
     validFrom: true,
     validUntil: true,

@@ -1,3 +1,4 @@
+import { applySingleClassCreditWindows } from '@/lib/domain/credits/single-class-credit';
 import { legacyTrialExpiry, type LegacyTrialExpiry } from './legacy-trial-access';
 import type { Prisma } from '@prisma/client';
 import { bookableCreditStart, introAccountAllows } from './two-week-intro';
@@ -69,7 +70,7 @@ export async function memberBookingAccess(tx: Prisma.TransactionClient, userId: 
   });
   const expiry = await legacyTrialExpiry(tx, userId, now, memberships, accounts, occurrence.startAt);
   const { trial, trialAccess } = await memberTrialForBooking(tx, userId, occurrence, now, expiry);
-  const eligible = prioritizeMemberEventCredits(accounts, occurrence.template).filter(
+  const eligible = prioritizeMemberEventCredits(applySingleClassCreditWindows(accounts, now), occurrence.template).filter(
     (item) => {
       if (expiry.creditAccounts.has(item.id)) return false;
       if (specialEvent && !singleEventCreditCovers(item, now, occurrence.startAt)) return false;

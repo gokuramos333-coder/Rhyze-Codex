@@ -1,4 +1,5 @@
 const vipEventBenefit = '1 free event credit each month for any studio event of your choice.';
+export const singleClassValidityCopy = 'Your credit expires 3 months from the date of purchase.';
 
 type MembershipCopySource = {
   kind?: string;
@@ -81,7 +82,7 @@ export function membershipDisplayDetails(product: MembershipCopySource) {
     .filter(line => !vip || !/^(?:eligible event choices are announced monthly|monthly eligible event list)/i.test(line))
     .map(line => vip && /^(?:1|one) (?:eligible )?specialty (?:event|class) (?:per month|monthly)\.?$/i.test(line) ? vipEventBenefit : line);
   if (vip && !details.includes(vipEventBenefit)) details.push(vipEventBenefit);
-  if (product.kind === 'DROP_IN') details.push('Choose a standard class scheduled in the same calendar month as your purchase.');
+  if (product.kind === 'DROP_IN') details.push(singleClassValidityCopy);
   return uniqueDetails(details);
 }
 

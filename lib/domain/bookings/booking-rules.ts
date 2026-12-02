@@ -1,6 +1,7 @@
+import { endOfGiftWindow } from '@/lib/gift-certificates/dates';
 import { isVipMonthlyEventCredit, vipMonthlyCreditCovers } from '@/lib/domain/credits/vip-event-policy';
 import { isPublicEvent } from '@/lib/catalog/member-class-event';
-import { classTicketBinding, classTicketCanBook } from '@/lib/payments/class-ticket';
+import { classTicketCanBook, classTicketCanTransfer } from '@/lib/payments/class-ticket';
 import type { BookingAccessType } from '@/lib/domain/bookings/cancellation-policy';
 
 export type AttendanceValue =
@@ -128,13 +129,18 @@ export function noShowFeeDecision(input: {
   return { amountCents: 0, courtesyApplied: false, reason: 'NON_TRIAL' as const };
 }
 
-function monthKeyInNewYork(value: Date) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-  }).formatToParts(value);
-  return `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}`;
+export function isStandaloneSingleClassPurchase(productKind: string | null | undefined, policy: unknown) {
+  return productKind === 'DROP_IN' && classTicketCanTransfer(policy);
+}
+
+/** Exclusive midnight after the three-month anniversary in the studio's timezone. */
+export function singleClassCreditValidUntil(paidAt: Date) {
+  return new Date(endOfGiftWindow(paidAt, 3).getTime() + 1);
+}
+
+export function singleClassCreditExpiresAt(paidAt: Date, validUntil?: Date | null) {
+  const cutoff = singleClassCreditValidUntil(paidAt);
+  return validUntil && validUntil < cutoff ? validUntil : cutoff;
 }
 
 export function standardSingleClassCreditCanBook(input: {
@@ -148,21 +154,13 @@ export function standardSingleClassCreditCanBook(input: {
   refundedAmountCents?: number;
   occurrenceId?: string;
 }) {
-  return (
-    input.productKind === 'DROP_IN' &&
-    !!input.paidAt &&
-    !input.isEvent &&
-    classTicketCanBook(input.purchasePolicy, input.occurrenceId, input.occurrenceStartsAt) &&
-    (!classTicketBinding(input.purchasePolicy) || (input.purchaseStatus === 'PAID' && !input.refundedAmountCents)) &&
-    (classTicketBinding(input.purchasePolicy) || monthKeyInNewYork(input.paidAt) === monthKeyInNewYork(input.occurrenceStartsAt)) &&
-    (!input.validUntil || input.occurrenceStartsAt <= input.validUntil)
-  );
-}
-
-export function singleClassCreditValidUntil(paidAt: Date) {
-  const validUntil = new Date(paidAt);
-  validUntil.setMonth(validUntil.getMonth() + 1);
-  return validUntil;
+  if (input.productKind !== 'DROP_IN' || !input.paidAt || input.purchaseStatus !== 'PAID' ||
+      input.refundedAmountCents || input.isEvent || input.occurrenceStartsAt < input.paidAt) return false;
+  if (!isStandaloneSingleClassPurchase(input.productKind, input.purchasePolicy)) {
+    return classTicketCanBook(input.purchasePolicy, input.occurrenceId, input.occurrenceStartsAt) &&
+      (!input.validUntil || input.occurrenceStartsAt < input.validUntil);
+  }
+  return input.occurrenceStartsAt < singleClassCreditExpiresAt(input.paidAt, input.validUntil);
 }
 
 export function instructorAugustStandardClassAccess(input: {

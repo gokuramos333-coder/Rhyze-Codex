@@ -1,3 +1,4 @@
+import { applySingleClassCreditWindows } from '@/lib/domain/credits/single-class-credit';
 import { Button } from '@/components/ui/Button';
 import { planDisplayName } from '@/lib/catalog/public-plan-display';
 import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
@@ -21,7 +22,7 @@ import {
   introTrialDaysRemaining,
   introTrialIsExpired,
 } from '@/lib/domain/memberships/membership-display';
-import { creditAccountCanBook } from '@/lib/domain/bookings/booking-rules';
+import { creditAccountCanBook, isStandaloneSingleClassPurchase } from '@/lib/domain/bookings/booking-rules';
 import { vipCreditAccountCanBook, vipEntitlementInclude } from '@/lib/domain/credits/vip-access';
 import { MembershipChangeRequestForm } from '@/components/memberships/MembershipChangeRequestForm';
 import { availableMembershipCredits } from '@/lib/domain/credits/membership-renewal';
@@ -172,7 +173,7 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
       now,
     })),
   );
-  const creditBalances = availableCreditSummary(credits
+  const balances = applySingleClassCreditWindows(credits, now)
     .filter((account) => {
       if (expiry.creditAccounts.has(account.id)) return false;
       if (isTwoWeekAccount(account) && (account.sourcePurchase?.status !== 'PAID' || account.sourcePurchase?.refundedAmountCents)) return false;
@@ -192,13 +193,17 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
         vipCreditAccountCanBook({ account, memberships, now });
     })
     .map((account) => ({
+      id: account.id,
+      singleClassThrough: isStandaloneSingleClassPurchase(account.sourcePurchase?.product.kind, account.sourcePurchase?.policyAcceptance) && account.validUntil
+        ? new Date(+account.validUntil - 1) : null,
       label: account.label,
       isUnlimited: account.isUnlimited,
       available: availableMembershipCredits({
           entries: account.entries,
           includedCredits: currentCreditProduct(account)?.includedCredits ?? null,
       }),
-    })));
+    }));
+  const creditBalances = availableCreditSummary(balances);
   const classCreditLabel = classCreditDisplayLabel(
     creditBalances,
     currentMembership?.product.kind,
@@ -232,7 +237,14 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
       <h1 className="mt-3 font-display text-6xl tracking-wider">MY MEMBERSHIP</h1>
       {confirmedTrial && <TrialPurchaseConfirmation />}
       <div className="mt-6 grid gap-4 md:grid-cols-3">
-        <div className="border-t-4 border-rhyze-gold bg-white p-6"><p className="text-xs font-black uppercase tracking-widest">Available class credits</p><p className={`mt-2 font-display ${creditBalances.hasUnlimitedClassAccess ? 'text-3xl leading-tight' : 'text-6xl'}`}>{classCreditLabel}</p>{trialCreditNote && <p className="mt-3 text-sm font-black text-rhyze-coral">{trialCreditNote}</p>}</div>
+        <div className="border-t-4 border-rhyze-gold bg-white p-6">
+          <p className="text-xs font-black uppercase tracking-widest">Available class credits</p>
+          <p className={`mt-2 font-display ${creditBalances.hasUnlimitedClassAccess ? 'text-3xl leading-tight' : 'text-6xl'}`}>{classCreditLabel}</p>
+          {trialCreditNote && <p className="mt-3 text-sm font-black text-rhyze-coral">{trialCreditNote}</p>}
+          {balances.map(credit => credit.singleClassThrough && credit.available > 0 && (
+            <p key={credit.id} className="mt-2 text-sm">Single class valid through {date(credit.singleClassThrough)}</p>
+          ))}
+        </div>
         <div className="border-t-4 border-rhyze-orange bg-white p-6"><p className="text-xs font-black uppercase tracking-widest">Available event credits</p><p className="mt-2 font-display text-6xl">{creditBalances.eventCredits}</p></div>
         <div className="border-t-4 border-rhyze-coral bg-white p-6"><p className="text-xs font-black uppercase tracking-widest">Active plans</p><p className="mt-2 font-display text-6xl">{displayMemberships.filter((item) => ['ACTIVE','TRIALING'].includes(item.status)).length}</p></div>
       </div>

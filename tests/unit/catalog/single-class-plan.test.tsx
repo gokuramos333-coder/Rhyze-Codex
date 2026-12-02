@@ -58,6 +58,29 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('shows the remaining single credit and its inclusive New York date among historic purchases', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-04-30T20:00:00Z'));
+  const paidAt = new Date('2026-02-01T02:00:00Z'); // January 31 in New York.
+  const purchase = { product, status: 'PAID', paidAt, refundedAmountCents: 0 };
+  const credit = { label: 'Single Class', validFrom: paidAt, validUntil: null, isUnlimited: false,
+    sourcePurchase: purchase, entries: [{ quantity: 1 }] };
+  db.creditAccount.findMany.mockResolvedValue([
+    { id: 'current', ...credit },
+    { id: 'expired', ...credit, sourcePurchase: { ...purchase, paidAt: new Date('2026-01-29T18:00Z') } },
+    { id: 'spent', ...credit, entries: [{ quantity: 1 }, { quantity: -1 }] },
+    { id: 'refunded', ...credit, sourcePurchase: { ...purchase, status: 'REFUNDED', refundedAmountCents: 2500 } },
+  ]);
+  try {
+    render(await MemberMembershipPage({ searchParams: Promise.resolve({}) }));
+    const balance = screen.getByText('Available class credits').parentElement!;
+    expect(within(balance).getByText('1')).toBeTruthy();
+    expect(within(balance).getAllByText(/Apr 30, 2026/)).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe('public single-class purchase', () => {
   it('carries the $25 single-class selection through guest signup', async () => {
     auth.mockResolvedValue(null);
@@ -65,7 +88,7 @@ describe('public single-class purchase', () => {
     const card = within(screen.getByRole('article'));
     expect(card.getByText('$25')).toBeTruthy();
     expect(card.getByText(/one.time/i)).toBeTruthy();
-    expect(card.getByText(/calendar month/i)).toBeTruthy();
+    expect(card.getByText(/expires 3 months from the date of purchase/i)).toBeTruthy();
     const href = new URL(card.getByRole('link', { name: /buy a single class/i }).getAttribute('href')!, 'https://example.test');
     expect(href.pathname).toBe('/sign-up');
     expect(href.searchParams.get('plan')).toBe('drop-in');
@@ -88,7 +111,7 @@ describe('public single-class purchase', () => {
     comparison.unmount();
     render(await MemberMembershipPage({ searchParams: Promise.resolve({ plan: selected }) }));
     const card = within(screen.getByRole('article'));
-    expect(card.getByText(/calendar month/i)).toBeTruthy();
+    expect(card.getByText(/expires 3 months from the date of purchase/i)).toBeTruthy();
     const form = card.getByRole('button', { name: /buy securely/i }).closest('form')!;
     await expect(startCheckoutAction(new FormData(form))).rejects.toThrow('redirect:https://checkout.example.test/single');
     expect(db.purchase.create).toHaveBeenCalledWith({ data: {
@@ -96,7 +119,7 @@ describe('public single-class purchase', () => {
     } });
     const checkout = createSession.mock.calls[0][0];
     expect(checkout.mode).toBe('payment');
-    expect(checkout.line_items).toMatchObject([{ quantity: 1, price_data: { currency: 'usd', unit_amount: 2500 } }]);
+    expect(checkout.line_items).toMatchObject([{ quantity: 1, price_data: { currency: 'usd', unit_amount: 2500, product_data: { description: expect.stringMatching(/expires 3 months from the date of purchase/i) } } }]);
     expect(checkout.subscription_data).toBeUndefined();
     expect(checkout.metadata).not.toHaveProperty('occurrenceId');
   });
