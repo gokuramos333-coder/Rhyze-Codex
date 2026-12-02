@@ -17,7 +17,7 @@ export function FinalCTA() {
             READY TO RHYZE?
           </h2>
           <p className="mx-auto mb-10 max-w-2xl text-lg text-rhyze-black/80 md:text-xl">
-            Choose three standard classes for $39 or two weeks of unlimited standard classes for $69.
+            Choose the 3 Class Intro for $39 or the Unlimited 2 Week Intro for $69.
           </p>
           <Button
             href="/intro-offers"

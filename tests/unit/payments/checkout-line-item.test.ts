@@ -10,6 +10,13 @@ describe('checkout cadence is owned by the authorized application product', () =
     expect(line).not.toHaveProperty('price');
     expect(line.price_data).not.toHaveProperty('recurring');
   });
+  it.each([
+    ['intro-three-classes', '3 Class Intro', 3900],
+    ['intro-unlimited-two-weeks', 'Unlimited 2 Week Intro', 6900],
+  ] as const)('shows the public intro name for %s in one-time checkout', (id, name, priceCents) => {
+    const line = buildProductCheckoutLineItem({ ...product, id, priceCents });
+    expect(line.price_data).toMatchObject({ unit_amount: priceCents, product_data: { name, metadata: { rhyzeProductId: id } } });
+  });
   it('allows a one-time product without a provider catalog link', () => {
     expect(buildProductCheckoutLineItem({ ...product, stripePriceId: null }).price_data?.unit_amount).toBe(16800);
   });

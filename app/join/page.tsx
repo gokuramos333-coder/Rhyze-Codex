@@ -66,13 +66,6 @@ export default function JoinPage() {
       </section>
 
       <section className="mx-auto mt-14 max-w-7xl px-6">
-        <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="mb-3 text-xs uppercase tracking-[0.3em] text-rhyze-coral">
-              Memberships
-            </p>
-          </div>
-        </div>
         <PricingCards />
       </section>
 

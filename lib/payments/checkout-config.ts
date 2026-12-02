@@ -1,3 +1,4 @@
+import { planDisplayName } from '@/lib/catalog/public-plan-display';
 import type Stripe from 'stripe';
 import type { BillingInterval } from '@prisma/client';
 
@@ -22,7 +23,7 @@ export function buildProductCheckoutLineItem(product: {
         currency: 'usd',
         unit_amount: product.priceCents,
         product_data: {
-          name: product.name,
+          name: planDisplayName(product),
           ...(product.description ? { description: product.description } : {}),
           metadata: { rhyzeProductId: product.id },
         },

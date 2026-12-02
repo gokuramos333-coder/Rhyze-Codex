@@ -115,7 +115,7 @@ export default async function NewBookingPage(
         )}
         {!missingWaiver ? (
           <form action={bookOccurrenceAction}>
-            {credits.some(isTwoWeekAccount) && <p className="mt-3 text-sm">Your intro runs for 14 days from the date of your first booked class. Cancel more than two hours before class to get your reserved credit back. A late cancellation or no-show uses a class on the three-class intro.</p>}
+            {credits.some(isTwoWeekAccount) && <p className="mt-3 text-sm">Your intro runs for 14 days from the date of your first booked class. Cancel more than two hours before class to get your reserved credit back. A late cancellation or no-show uses a class on the 3 Class Intro.</p>}
             <input type="hidden" name="occurrenceId" value={occurrence.id} />
             {credits.some(isSelectableGiftAccount) && (
               <fieldset className="mt-5 grid gap-2 border-l-4 border-rhyze-gold px-4">

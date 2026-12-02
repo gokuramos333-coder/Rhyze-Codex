@@ -502,10 +502,10 @@ export default async function BookingPage(
               <div className="mt-1 flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-display text-2xl tracking-wider">
-                    Two-week intro offers
+                    2-week intro offers
                   </h3>
                   <p className="mt-1 text-sm text-rhyze-cream/60">
-                    Three standard classes for $39 or unlimited standard classes for $69.
+                    3 Class Intro for $39 or Unlimited 2 Week Intro for $69.
                   </p>
                 </div>
                 <span className="font-display text-3xl text-rhyze-gold">

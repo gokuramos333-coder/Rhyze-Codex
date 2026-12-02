@@ -1,3 +1,4 @@
+import { planDisplayName } from '@/lib/catalog/public-plan-display';
 import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { bookableCreditStart, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
 import { GiftCreditList } from '@/components/member/GiftCreditList';
@@ -302,7 +303,7 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
           const cadence = productCheckoutCadence(product);
           return (
           <article key={product.id} className={product.slug === selectedPlan ? 'border-2 border-rhyze-orange bg-orange-50 p-6 shadow-lg' : 'bg-white p-6'}>
-            <h3 className="font-display text-3xl tracking-wider">{product.name}</h3>
+            <h3 className="font-display text-3xl tracking-wider">{planDisplayName(product)}</h3>
             <p className="mt-2 text-sm text-rhyze-black/55">{removeExpiredRhyze2026PromoCopy(publicMembershipDescription(product.description), now)}</p>
             <div className="mt-5 flex items-center justify-between gap-4">
               <strong>${(product.priceCents/100).toFixed(2)} <span className="text-xs font-bold text-rhyze-black/50">{cadence.label}</span></strong>
