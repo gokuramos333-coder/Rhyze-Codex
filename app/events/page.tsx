@@ -21,9 +21,8 @@ export default function EventsPage() {
           EVENTS
         </h1>
         <p className="mx-auto mt-6 max-w-2xl text-lg text-rhyze-cream/70">
-          Check each event for pricing and member access. Rachel’s Soul Line
-          Dancing accepts eligible class credits and VIP unlimited access.
-          Other events keep their specialty pricing and eligible event-credit rules.
+          VIP members receive one free event credit each month. Choose any studio event with an available spot.
+          Rachel’s Soul Line Dancing also accepts class credits and VIP unlimited access.
         </p>
       </section>
 

@@ -7,7 +7,7 @@ import { availableMembershipCredits } from '@/lib/domain/credits/membership-rene
 import { currentCreditProduct } from '@/lib/domain/credits/current-credit-product';
 import { specialEventOfferMatches } from '@/lib/payments/black-friday-new-friend';
 import { occurrenceInstructorName, occurrenceTitle } from '@/lib/domain/schedule/occurrence-management';
-import { isNovember2026EventDate, vipEventAccessCopy } from '@/lib/domain/credits/november-vip-policy';
+import { isVipMonthlyEventCredit, vipEventAccessCopy } from '@/lib/domain/credits/vip-event-policy';
 import { bookingAvailability } from '@/lib/catalog/booking-availability';
 import { notFound } from 'next/navigation';
 import { prisma } from '@/lib/db/prisma';
@@ -57,6 +57,8 @@ export default async function NewBookingPage(
   const offerAccount = !missingWaiver && !availability.soldOut ? await prisma.creditAccount.findFirst({
     where: { userId: user.id, OR: [
       { id: { startsWith: `gift-credit:${occurrence.template.isEvent ? 'EVENT' : 'CLASS'}:sold:` }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } },
+      ...(isPublicEvent(occurrence.template) ? [{ label: { contains: 'VIP complimentary event credit', mode: 'insensitive' as const },
+        isUnlimited: false, sourcePurchaseId: null, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } }] : []),
       ...(isMemberClassEvent(occurrence.template) ? [{ id: { startsWith: 'gift-credit:EVENT:sold:' }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } }] : []),
       ...(!occurrence.template.isEvent ? [{ id: { startsWith: BIRTHDAY_CLASS_PREFIX }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } }] : []),
       { id: { startsWith: INTRO_ACCOUNT_PREFIX }, OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
@@ -79,10 +81,10 @@ export default async function NewBookingPage(
         <p className="mt-2 text-sm text-rhyze-black/55">{occurrence.room?.name || 'Room TBA'} · {occurrence.capacity} spots</p>
         {availability.soldOut && <div className="mt-4 border-l-4 border-rhyze-gold bg-rhyze-gold/10 p-4"><p className="font-black">{availability.label}</p><p className="mt-2 text-sm">Up to 5 people can wait. Joining is free and uses no credit. If a place opens before the start, everyone on the list receives an email with a booking link. Places are first come, first served; you must complete booking and are not automatically booked or charged.</p></div>}
         {isMemberClassEvent(occurrence.template) && <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold text-rhyze-black/65">{MEMBER_CLASS_EVENT_COPY}</p>}
-        {occurrence.template.isEvent && !specialEvent && isNovember2026EventDate(occurrence.startAt) && (
+        {occurrence.template.isEvent && !specialEvent && (
           <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold text-rhyze-black/65">{vipEventAccessCopy(occurrence.startAt)}</p>
         )}
-        {specialEvent && <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold">One gift certificate event credit or eligible VIP event credit covers your admission. Your credit must be valid on the event date.</p>}
+        {specialEvent && <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold">Use your monthly VIP event credit or one gift certificate event credit for your own admission. Your credit must be valid on the event date.</p>}
         {occurrence.template.isEvent && !specialEvent && (
           <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold text-rhyze-black/65">
             Cancellation-issued event credits can be used for specialty events or standard classes and expire 30 days after the cancellation that issued them.
@@ -117,7 +119,7 @@ export default async function NewBookingPage(
           <form action={bookOccurrenceAction}>
             {credits.some(isTwoWeekAccount) && <p className="mt-3 text-sm">Your intro runs for 14 days from the date of your first booked class. Cancel more than two hours before class to get your reserved credit back. A late cancellation or no-show uses a class on the 3 Class Intro.</p>}
             <input type="hidden" name="occurrenceId" value={occurrence.id} />
-            {credits.some(isSelectableGiftAccount) && (
+            {(credits.some(isSelectableGiftAccount) || credits.some(credit => isVipMonthlyEventCredit(credit.label))) && (
               <fieldset className="mt-5 grid gap-2 border-l-4 border-rhyze-gold px-4">
                 <legend className="font-bold">Choose the balance for this booking</legend>
                 {instructorAccess && <label><input type="radio" name="creditAccountId" value="" defaultChecked /> Instructor access</label>}

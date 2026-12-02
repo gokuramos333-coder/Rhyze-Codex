@@ -102,13 +102,12 @@ export const tiers: PricingTier[] = [
     perClass: 'VIP Membership',
     popular: false,
     blurb:
-      'Unlimited full access to all standard classes, 1 eligible specialty class per month, and a unique 20% merch promo code. New membership buyers can use RHYZE2026 September 1–7 for 20% off the first 2 months.',
+      'Unlimited full access to all standard classes, 1 free event credit each month for any studio event of your choice, and a unique 20% merch promo code. New membership buyers can use RHYZE2026 September 1–7 for 20% off the first 2 months.',
     bullets: [
       'Regular VIP rate starts September 1, 2026',
       'Unlimited standard classes',
-      '1 eligible specialty event per month',
+      '1 free event credit each month for any studio event of your choice.',
       'RHYZE2026 sale: 20% off the first 2 months for new membership buyers only',
-      'Eligible event choices are announced monthly',
       'Unique member promo code for 20% off Rhyze merchandise',
     ],
     cta: { label: 'Choose Plan', href: '/sign-up?plan=vip-access-pass' },

@@ -22,15 +22,18 @@ import {
 } from '@/lib/domain/memberships/rhyze-2026-promo';
 
 export async function PricingCards({
-  membershipsOnly = false,
-}: { membershipsOnly?: boolean } = {}) {
+  variant = 'all',
+}: { variant?: 'all' | 'intro-page' } = {}) {
   const session = await auth();
   const now = new Date();
   const products = await prisma.product.findMany({
     where: {
       isActive: true,
       isPublic: true,
-      kind: { not: 'DROP_IN' },
+      AND: [{ OR: [
+        { kind: { not: 'DROP_IN' } },
+        { slug: 'drop-in', billingInterval: 'ONE_TIME', includedCredits: 1, isUnlimited: false },
+      ] }],
       OR: [
         { alwaysAvailable: true },
         { availabilityEnd: null },
@@ -40,7 +43,7 @@ export async function PricingCards({
     orderBy: [{ displayOrder: 'asc' }, { priceCents: 'asc' }],
   });
   const groups = groupPublicPlans(products).filter(
-    (group) => !membershipsOnly || group.key === 'memberships',
+    (group) => variant === 'all' || group.key === 'memberships' || group.key === 'single',
   );
   return (
     <div className="space-y-10 text-rhyze-cream">
@@ -70,7 +73,7 @@ export async function PricingCards({
             }
           >
             {group.products.map((product) => {
-              const cadence = productCheckoutCadence(product).label;
+              const cadence = group.key === 'single' ? 'one-time payment' : productCheckoutCadence(product).label;
               const displayDescription = removeExpiredRhyze2026PromoCopy(
                 product.description,
                 now,
@@ -150,7 +153,7 @@ export async function PricingCards({
                         ? `${product.isUnlimited ? 'Unlimited' : product.includedCredits} standard classes`
                         : product.isUnlimited
                           ? 'Unlimited access'
-                          : `${product.includedCredits} credits`}
+                          : `${product.includedCredits} ${product.includedCredits === 1 ? 'credit' : 'credits'}`}
                     </p>
                   )}
                   <ul className="mb-6 flex-1 space-y-2 text-sm text-rhyze-cream/75">
@@ -182,10 +185,10 @@ export async function PricingCards({
                   {available ? (
                     <Button
                       href={choosePlanHref}
-                      variant={popular ? 'primary' : 'outline'}
+                      variant="primary"
                       className="w-full"
                     >
-                      Choose Plan
+                      {group.key === 'single' ? 'Buy a single class' : 'Choose Plan'}
                     </Button>
                   ) : (
                     <Button disabled variant="outline" className="w-full">

@@ -23,4 +23,4 @@ export function publicEventClassificationWhere() {
 }
 
 export const MEMBER_CLASS_EVENT_COPY =
-  'Use your eligible class credits or VIP unlimited access, or pay for this session. VIP unlimited access does not use your monthly event credit. Regular class cancellation rules apply.';
+  'Book with class credits, VIP unlimited access, or an event credit. You can use VIP unlimited access and save your monthly event credit for another event. Regular class cancellation rules apply.';

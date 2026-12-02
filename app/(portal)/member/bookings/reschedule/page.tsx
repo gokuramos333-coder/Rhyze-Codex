@@ -73,7 +73,7 @@ export default async function MemberReschedulePage(
         accessType,
         creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,
         user: booking.user, sourceIsEvent: booking.occurrence.template.isEvent,
-        destinationIsEvent: item.template.isEvent, destinationStartsAt: item.startAt, now: new Date(),
+        destinationIsEvent: item.template.isEvent, destinationSlug: item.template.slug, destinationStartsAt: item.startAt, now: new Date(),
       }),
   );
 

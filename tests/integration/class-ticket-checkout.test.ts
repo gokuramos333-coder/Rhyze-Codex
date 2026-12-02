@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { checkoutReturnEvent } from '@/lib/payments/checkout-return-event';
 import { processStripeEvent } from '@/lib/payments/webhook-processor';
 import { standardSingleClassCreditCanBook } from '@/lib/domain/bookings/booking-rules';
+import { memberBookingAccess } from '@/lib/domain/bookings/member-booking-credits';
 import { startClassTicketCheckout } from '@/lib/payments/class-ticket-checkout';
 import { retrySerializableTransaction } from '@/lib/payments/transaction-retry';
 vi.mock('@/lib/notifications/email-queue', () => ({ queueEmail: vi.fn() }));
@@ -39,6 +40,31 @@ describe.skipIf(!url)('occurrence-bound class payment fulfillment on PostgreSQL'
     expect(await db.creditLedgerEntry.findMany({ where: { creditAccountId: `${member}-unrelated` } })).toMatchObject([{ type: 'GRANT', quantity: 3, bookingId: null }]);
     expect(await db.attendanceRecord.count({ where: { userId: member } })).toBe(0);
   }
+  it('grants one unreserved credit that a $25 plan buyer can use for a standard class in the purchase month', async () => {
+    const f = await fixture('pay-per-class', false);
+    await db.purchase.create({ data: { id: f.purchase, userId: f.member, productId: product, amountCents: 2500 } });
+    const paidAt = new Date('2099-10-01T12:00:00Z');
+    const payment = f.event(2500);
+    payment.created = paidAt.getTime() / 1000;
+    await db.$transaction(tx => processStripeEvent(tx, payment));
+    await db.$transaction(tx => processStripeEvent(tx, payment));
+    const paid = await db.purchase.findUniqueOrThrow({ where: { id: f.purchase }, include: {
+      membership: true, creditAccount: { include: { entries: true } },
+    } });
+    expect(paid).toMatchObject({ status: 'PAID', amountCents: 2500, membership: null, policyAcceptance: null,
+      creditAccount: { isUnlimited: false, entries: [{ type: 'GRANT', quantity: 1, bookingId: null }] },
+    });
+    expect(await db.booking.count({ where: { userId: f.member } })).toBe(0);
+    const occurrence = await db.classOccurrence.findUniqueOrThrow({ where: { id: f.ticket.occurrenceId },
+      include: { template: true, instructor: true },
+    });
+    const eligible = async (candidate: typeof occurrence) =>
+      (await memberBookingAccess(db, f.member, candidate, paidAt, [], false)).eligible.map(account => account.id);
+    expect(await eligible(occurrence)).toContain(paid.creditAccount!.id);
+    expect(await eligible({ ...occurrence, template: { ...occurrence.template, isEvent: true } })).not.toContain(paid.creditAccount!.id);
+    expect(await eligible({ ...occurrence, startAt: new Date('2099-11-01T18:00Z'), endAt: new Date('2099-11-01T19:00Z') })).not.toContain(paid.creditAccount!.id);
+    await unchangedUnrelated(f.member);
+  });
   afterAll(async () => {
     await db.auditLog.deleteMany({ where: { entityId: { startsWith: prefix } } });
     await db.paymentRecord.deleteMany({ where: { userId: memberWhere } });

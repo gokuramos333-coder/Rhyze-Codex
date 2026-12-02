@@ -45,6 +45,7 @@ import { introTrialIsExpired } from '@/lib/domain/memberships/membership-display
 import { giftedVipAccessNote } from '@/lib/domain/memberships/gifted-vip';
 import { eligibleRecovery, recoveryForUser, recoveryPurchaseId } from '@/lib/domain/memberships/somble-billing-recovery';
 import {
+  isManualCreditGrant,
   manualCreditAccountCanBeDeleted,
   manualCreditKindForLabel,
 } from '@/lib/domain/credits/manual-credit';
@@ -332,10 +333,7 @@ export default async function AdminMemberDetailPage(
           entry.reason?.includes('Manual attendance credit restore') ||
           entry.sourceReturnKey?.startsWith('attendance-restore:'),
       ),
-      manualGrant: account.entries.some(
-        (entry) =>
-          entry.type === 'GRANT' && entry.reason?.startsWith('Manual admin credit grant:'),
-      ),
+      manualGrant: isManualCreditGrant(account),
       deletable: manualCreditAccountCanBeDeleted(account),
     }))
     .filter(

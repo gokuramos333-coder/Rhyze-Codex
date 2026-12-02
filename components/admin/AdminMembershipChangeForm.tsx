@@ -252,7 +252,7 @@ export function AdminMembershipChangeForm(props: Props) {
                   then the regular plan price. New access starts after payment
                   succeeds.{' '}
                   {quote.resetBillingCycle
-                    ? 'Standard class access starts for the new paid month. VIP event benefits remain limited to one per calendar month.'
+                    ? 'Standard class access starts for the new paid month. VIP members get one free event credit per calendar month for any studio event.'
                     : 'Credits already used this month are not granted again.'}
                 </p>
                 <button

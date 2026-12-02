@@ -136,7 +136,7 @@ export default async function AdminEventsPage(
               <div>
               <h2 className="font-display text-3xl tracking-wider">{event.name}</h2>
               <p className="mt-2 text-sm">${((priceCents || 0) / 100).toFixed(2)} · {occurrence ? occurrenceDurationMinutes(occurrence) : event.durationMinutes} minutes · {event._count.occurrences} dates · {signups} signups</p>
-              {memberClassEvent && <p className="mt-2 text-sm font-bold">Class credits, active 7-day trial and VIP unlimited access accepted.</p>}
+              {memberClassEvent && <p className="mt-2 text-sm font-bold">Accepts event credits, class credits, active 7-day trials and VIP unlimited access.</p>}
               <p className="mt-2 text-xs font-black uppercase text-rhyze-coral">{occurrence ? occurrence.startAt.toLocaleString('en-US', { timeZone: occurrenceLocalTimeZone(), dateStyle: 'medium', timeStyle: 'short' }) : memberClassEvent ? 'No upcoming date' : 'Date not scheduled'}</p>
               </div>
             </div>
@@ -170,7 +170,7 @@ function EventOccurrenceSection({ title, occurrences, past = false, eventSummari
                 <p className="text-xs font-black uppercase tracking-widest text-rhyze-coral">{occurrenceAdminDateTimeLabel(occurrence)} · {occurrence.template.category.name}</p>
                 <h3 className="mt-1 font-display text-3xl tracking-wider">{occurrence.template.name}</h3>
                 <p className="mt-1 text-sm text-rhyze-black/55">{occurrence.instructor?.name || 'TBA'} · {paidCounts.get(occurrence.id) ?? (occurrence._count.bookings + occurrence.historicalSignupCount)}/{occurrence.capacity} signups</p>
-                {memberClassEvent && <p className="mt-2 text-sm">Class credits, active 7-day trial and VIP unlimited access accepted. Paid tickets are listed in Sales under class purchases.</p>}
+                {memberClassEvent && <p className="mt-2 text-sm">Accepts event credits, class credits, active 7-day trials and VIP unlimited access. Paid tickets are listed in Sales under class purchases.</p>}
                 <EventReceiptSummary summary={eventSummary} />
               </div>
               <div className="flex flex-wrap gap-2">

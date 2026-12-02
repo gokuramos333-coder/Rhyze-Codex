@@ -9,7 +9,7 @@ import { availableMembershipCredits } from '@/lib/domain/credits/membership-rene
 import { vipCreditAccountCanBook } from '@/lib/domain/credits/vip-access';
 import { prioritizeMemberEventCredits } from './member-event-credits';
 import { vipRenewalReservation, type RenewalMembership } from './vip-renewal-reservation';
-import { complimentaryStandardAccessCanBook, creditAccountCanBook, eventCreditCanBook, standardSingleClassCreditCanBook } from './booking-rules';
+import { complimentaryStandardAccessCanBook, creditAccountCanBook, creditKindAllowsOccurrence, standardSingleClassCreditCanBook } from './booking-rules';
 import { singleEventCreditCovers } from '@/lib/payments/special-event-credit';
 
 type Occurrence = { id: string; startAt: Date; endAt: Date; template: { isEvent: boolean; name: string; slug: string }; instructor: { name: string | null } | null };
@@ -74,17 +74,14 @@ export async function memberBookingAccess(tx: Prisma.TransactionClient, userId: 
       if (expiry.creditAccounts.has(item.id)) return false;
       if (specialEvent && !singleEventCreditCovers(item, now, occurrence.startAt)) return false;
       const productKind = currentCreditProduct(item)?.kind ?? null;
-      const isEventCredit = eventCreditCanBook({
-        label: item.label,
+      const validEventAccess = creditKindAllowsOccurrence({
+        label: item.label, isUnlimited: item.isUnlimited, slug: occurrence.template.slug,
         occurrenceStartsAt: occurrence.startAt, now, validFrom: item.validFrom, validUntil: item.validUntil,
         sourceProductKind: productKind,
         isEvent: occurrence.template.isEvent,
         className: occurrence.template.name,
         instructorName: occurrence.instructor?.name,
       });
-      const validEventAccess = occurrence.template.isEvent
-        ? isEventCredit
-        : true;
       const isSingleClassCredit = productKind === 'DROP_IN';
       const validIntroTrialCredit = productKind !== 'INTRO_TRIAL' || (trialAccess?.allowed === true && item.sourcePurchaseId === trial?.purchaseId);
       const productAllowsOccurrence = complimentaryStandardAccessCanBook({

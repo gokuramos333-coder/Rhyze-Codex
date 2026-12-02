@@ -1,4 +1,7 @@
+const vipEventBenefit = '1 free event credit each month for any studio event of your choice.';
+
 type MembershipCopySource = {
+  kind?: string;
   description: string;
   isUnlimited: boolean;
   includedCredits: number | null;
@@ -49,20 +52,44 @@ function meaningKey(sentence: string) {
   return normalized;
 }
 
-export function membershipDisplayDetails(product: MembershipCopySource) {
-  const sentences = [
-    ...publicMembershipDescription(product.description)
-      .split(/\n|(?<=[.!?])\s+/)
-      .map((item) => item.trim())
-      .filter(Boolean),
-    product.cancellationPolicy?.trim() || null,
-  ].filter((item): item is string => Boolean(item));
-  const seen = new Set<string>();
+// Imported catalog descriptions sometimes include these terms as ordinary feature bullets.
+function isCheckoutTerm(line: string) {
+  return /\b(?:roll[ -]?over|cancel(?:lation|lations|led|ling|ing)?|no[- ]shows?)\b/i.test(line);
+}
 
-  return sentences.filter((sentence) => {
-    const key = meaningKey(sentence);
+function descriptionLines(product: MembershipCopySource) {
+  return publicMembershipDescription(product.description)
+    .split(/\n|(?<=[.!?])\s+/)
+    .map(line => line.trim())
+    .filter(Boolean);
+}
+
+function uniqueDetails(lines: string[]) {
+  const seen = new Set<string>();
+  return lines.filter(line => {
+    const key = meaningKey(line);
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+export function membershipDisplayDetails(product: MembershipCopySource) {
+  const vip = product.kind === 'VIP';
+  const details = descriptionLines(product)
+    .filter(line => !isCheckoutTerm(line) && line !== product.cancellationPolicy?.trim())
+    .filter(line => !vip || !/^(?:eligible event choices are announced monthly|monthly eligible event list)/i.test(line))
+    .map(line => vip && /^(?:1|one) (?:eligible )?specialty (?:event|class) (?:per month|monthly)\.?$/i.test(line) ? vipEventBenefit : line);
+  if (vip && !details.includes(vipEventBenefit)) details.push(vipEventBenefit);
+  if (product.kind === 'DROP_IN') details.push('Choose a standard class scheduled in the same calendar month as your purchase.');
+  return uniqueDetails(details);
+}
+
+export function membershipCheckoutTerms(product: MembershipCopySource) {
+  const terms = descriptionLines(product).filter(isCheckoutTerm);
+  if (product.kind === 'VIP' && !terms.some(line => /roll[ -]?over/i.test(line))) {
+    terms.push('Your monthly event credit expires at the end of the calendar month and does not roll over.');
+  }
+  if (product.cancellationPolicy?.trim()) terms.push(product.cancellationPolicy.trim());
+  return uniqueDetails(terms);
 }

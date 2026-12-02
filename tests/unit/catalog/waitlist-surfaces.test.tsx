@@ -34,6 +34,10 @@ it('explains November ANY-event monthly expiry on the actual confirmation page',
   expect(screen.getByText(/no rollover/)).toBeTruthy();
  } finally { vi.useRealTimers(); }
 });
+it('explains that a VIP member can choose this future event on the booking confirmation', async () => {
+ render(await NewBookingPage({searchParams:Promise.resolve({occurrence:'second-date'})}));
+ expect(screen.getByText(/one free credit each month.*any studio event/i)).toBeTruthy();
+});
 it('marks full home/events cards sold out even with fewer than ten bookings',async()=>{
  render(await EventsPreview({}));
  expect(screen.getByText('Sold out · Waiting list available')).toBeTruthy();

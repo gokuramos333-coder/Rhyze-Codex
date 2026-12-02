@@ -2,7 +2,7 @@ import { paidEventDisplayCounts } from '@/lib/domain/bookings/paid-event-display
 import { specialEventIdentity, specialEventOfferMatches } from '@/lib/payments/black-friday-new-friend';
 import { blackFridaySalesEnabled } from '@/lib/payments/black-friday-release-gate';
 import { occurrenceDurationMinutes } from '@/lib/domain/schedule/occurrence-management';
-import { vipEventAccessCopy } from '@/lib/domain/credits/november-vip-policy';
+import { vipEventAccessCopy } from '@/lib/domain/credits/vip-event-policy';
 import { bookingAvailability } from '@/lib/catalog/booking-availability';
 import React from 'react';
 import Image from 'next/image';
@@ -180,7 +180,7 @@ export default async function EventBookingPage(
           {!soldOut && (
             <p className="mt-4 text-sm text-rhyze-cream/75">
               {specialTicketSalesEnabled
-                ? 'One gift certificate event credit or eligible VIP event credit covers your admission.'
+                ? 'Use your monthly VIP event credit or one gift certificate event credit for your own admission.'
                 : vipEventAccessCopy(occurrence?.startAt)}
             </p>
           )}
@@ -197,7 +197,7 @@ export default async function EventBookingPage(
               href={`/member/bookings/new?occurrence=${encodeURIComponent(occurrence.id)}`}
               className="focus-ring mt-3 flex min-h-12 w-full items-center justify-center rounded-full border border-rhyze-gold px-5 text-center text-xs font-black uppercase tracking-widest text-rhyze-gold hover:bg-rhyze-gold hover:text-rhyze-black"
             >
-              Use a gift certificate, VIP access or an event credit
+              Book with a gift certificate or event credit
             </Link>
           )}
         </aside>

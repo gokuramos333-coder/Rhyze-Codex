@@ -57,7 +57,7 @@ describe('public plan comparisons', () => {
         priceCents: 22200,
       }),
     ).toBe(
-      'A standard class is $25. At 12 classes a month, you pay $18.50 per class.',
+      'A standard class is $25. Ex. At 12 classes a month, you would pay $18.50 per class.',
     );
     expect(membershipClassRate({ ...limited, includedCredits: 0 })).toBeNull();
     expect(

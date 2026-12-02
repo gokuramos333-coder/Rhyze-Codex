@@ -21,6 +21,7 @@ import {
   complimentaryStandardAccessCanBook,
   instructorStandardClassAccess,
   creditAccountCanBook,
+  creditKindAllowsOccurrence,
   standardSingleClassCreditCanBook,
 } from '@/lib/domain/bookings/booking-rules';
 import { instructors } from '@/lib/instructors';
@@ -87,7 +88,7 @@ export default async function BookingPage(
       },
       orderBy: { startAt: 'asc' },
       include: {
-        template: { select: { isEvent: true, durationMinutes: true, name: true, imageUrl: true } },
+        template: { select: { slug: true, isEvent: true, durationMinutes: true, name: true, imageUrl: true } },
         instructor: { include: { instructorProfile: true } },
         series: { select: { recurrenceRule: true } },
         _count: {
@@ -157,6 +158,9 @@ export default async function BookingPage(
           isEvent: occurrence.template.isEvent,
           durationMinutes: occurrenceDurationMinutes(occurrence),
         });
+        if (!creditKindAllowsOccurrence({ ...occurrence.template, label: account.label, isUnlimited: account.isUnlimited,
+          sourceProductKind: productKind, className: occurrence.template.name, instructorName: occurrence.instructor?.name,
+          now, occurrenceStartsAt: occurrence.startAt, validFrom: account.validFrom, validUntil: account.validUntil })) return false;
         return giftCreditAllowsOccurrence(account, now, occurrence.startAt, occurrence.template) && introAccountAllows(account, occurrence.startAt, occurrence.template.isEvent) && currentUser?.status === 'ACTIVE' && productAllowsOccurrence &&
           creditAccountCanBook({ membershipStatus: account.sourcePurchase?.membership?.status ?? null }) &&
           vipCreditAccountCanBook({ account, memberships: currentUser.memberships, now, occurrenceStartsAt: occurrence.startAt }) &&

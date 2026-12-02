@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button';
 import { planDisplayName } from '@/lib/catalog/public-plan-display';
 import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { bookableCreditStart, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
@@ -36,7 +37,7 @@ import { giftedVipAccessNote } from '@/lib/domain/memberships/gifted-vip';
 import { TrialPurchaseConfirmation } from '@/components/memberships/TrialPurchaseConfirmation';
 import { TrialPolicyConsent } from '@/components/memberships/TrialPolicyConsent';
 import { productCheckoutCadence } from '@/lib/catalog/product-cadence';
-import { publicMembershipDescription } from '@/lib/catalog/membership-copy';
+import { membershipDisplayDetails, membershipCheckoutTerms } from '@/lib/catalog/membership-copy';
 import {
   membershipPromoCodeInputHelp,
   removeExpiredRhyze2026PromoCopy,
@@ -301,14 +302,27 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
             : privateAccess && isProductActiveInWindow(product, now);
           const availabilityMessage = productAvailabilityMessage(product, now);
           const cadence = productCheckoutCadence(product);
+          const copy = { ...product, description: removeExpiredRhyze2026PromoCopy(product.description, now) };
+          const checkoutTerms = membershipCheckoutTerms(copy);
+          const showTerms = checkoutTerms.length > 0 && product.slug === selectedPlan;
           return (
           <article key={product.id} className={product.slug === selectedPlan ? 'border-2 border-rhyze-orange bg-orange-50 p-6 shadow-lg' : 'bg-white p-6'}>
             <h3 className="font-display text-3xl tracking-wider">{planDisplayName(product)}</h3>
-            <p className="mt-2 text-sm text-rhyze-black/55">{removeExpiredRhyze2026PromoCopy(publicMembershipDescription(product.description), now)}</p>
-            <div className="mt-5 flex items-center justify-between gap-4">
+            <p className="mt-2 whitespace-pre-line text-sm text-rhyze-black/65">{membershipDisplayDetails(copy).join('\n')}</p>
+            {showTerms && (
+              <div className="mt-4 border-l-2 border-rhyze-gold pl-3 text-sm">
+                <h4 className="font-bold">Before you pay</h4>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {checkoutTerms.map(term => <li key={term}>{term}</li>)}
+                </ul>
+              </div>
+            )}
+            <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <strong>${(product.priceCents/100).toFixed(2)} <span className="text-xs font-bold text-rhyze-black/50">{cadence.label}</span></strong>
-              {available ? (
-                <form action={startCheckoutAction} className="grid min-w-56 gap-2">
+              {available && checkoutTerms.length > 0 && !showTerms ? (
+                <Button href={`/member/membership?plan=${encodeURIComponent(product.slug)}#available-plans`}>Choose Plan</Button>
+              ) : available ? (
+                <form action={startCheckoutAction} className="grid min-w-0 gap-2 sm:min-w-56">
                   <input type="hidden" name="productId" value={product.id}/>
                   {privateAccess && <input type="hidden" name="privatePlan" value={product.slug} />}
                   {(!isNewIntro(product.id) && (isReferralEligibleProduct(product.kind) || product.kind === 'CLASS_PACK')) && (

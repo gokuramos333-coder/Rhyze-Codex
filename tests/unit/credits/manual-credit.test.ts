@@ -20,6 +20,12 @@ describe('manual credit types', () => {
     expect(manualCreditKindForLabel(label)).toBe('CLASS');
   });
 
+  it('keeps an existing monthly VIP ledger out of the editable manual grants', () => {
+    const account = { label: 'Event credit — December 2026 VIP complimentary event credit — expires 2026-12-31',
+      sourcePurchaseId: null, isUnlimited: false, entries: [{ type: 'GRANT', quantity: 1, bookingId: null,
+        reason: 'Manual admin credit grant: December 2026 VIP complimentary event credit — no rollover; excludes Tricia Johnsen specialty events' }] };
+    expect(manualCreditAccountCanBeDeleted(account)).toBe(false);
+  });
   it('allows deletion only for unused standalone manual grants', () => {
     expect(
       manualCreditAccountCanBeDeleted({

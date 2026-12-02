@@ -6,6 +6,7 @@ export const transferCreditAccountsInclude = {
   where: {
     OR: [
       { id: { startsWith: INTRO_ACCOUNT_PREFIX } },
+      { sourcePurchaseId: null, label: { contains: 'VIP complimentary event credit', mode: 'insensitive' } },
       { sourcePurchaseId: null, label: { startsWith: 'Somble · Intro Offer 7-Days · ' } },
       { sourcePurchaseId: null, id: { startsWith: OWNER_UNLIMITED_PREFIX }, isUnlimited: true },
       { sourcePurchaseId: null, id: { startsWith: GIFT_CREDIT_PREFIX }, isUnlimited: false },

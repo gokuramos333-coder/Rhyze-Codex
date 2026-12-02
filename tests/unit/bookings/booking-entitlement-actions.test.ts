@@ -78,6 +78,31 @@ describe.each([['self', bookOccurrenceAction], ['admin', addMemberToClassAction]
     expect(mocks.tx.creditLedgerEntry.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ data: expect.objectContaining({ creditAccountId: 'november-event', quantity: -1 }) }));
     expect(mocks.charge).not.toHaveBeenCalled();
   });
+  it.each([
+    ['Tricia specialty', true, 'tricia-workshop', true],
+    ['public member-class event', false, 'soul-line-dancing-rachel', true],
+    ['standard class', false, 'regular-class', false],
+  ] as const)('uses a December VIP credit only for a studio event: %s', async (_name, isEvent, slug, admitted) => {
+    const f = fixture(isEvent, 'MEMBER');
+    const validFrom = new Date('2026-12-01T05:00Z');
+    const validUntil = new Date('2027-01-01T05:00Z');
+    vi.setSystemTime(new Date('2026-12-02T16:00Z'));
+    Object.assign(f.occurrence.template, { slug, name: 'Guest workshop', dropInPriceCents: 8900 });
+    Object.assign(f.occurrence, { startAt: new Date('2026-12-20T17:00Z'), endAt: new Date('2026-12-20T18:00Z') });
+    f.occurrence.instructor.name = 'Tricia Johnsen';
+    f.membership.currentPeriodEnd = validUntil;
+    f.membership.purchase.creditAccount.validUntil = validUntil;
+    f.user.memberships.push(f.membership);
+    f.accounts.splice(0, f.accounts.length, {
+      id: 'december-grant', label: 'Event credit — December 2026 VIP complimentary event credit — expires 2026-12-31',
+      isUnlimited: false, validFrom, validUntil, entries: [{ quantity: 1 }], sourcePurchase: null,
+    });
+    await expect(action(f.form)).rejects.toThrow(admitted ? /confirmed|member-added/ : /access|member-no-credit/);
+    if (admitted) expect(mocks.tx.creditLedgerEntry.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ data: expect.objectContaining({ creditAccountId: 'december-grant', quantity: -1 }) }));
+    else expect(mocks.tx.creditLedgerEntry.create).not.toHaveBeenCalled();
+    expect(mocks.charge).not.toHaveBeenCalled();
+  });
   it.each(['expired', 'outside-credit-window', 'spent', 'ordinary', 'unpaid', 'future-policy'])('denies November benefit misuse: %s', async reason => {
     const f = fixture(true, 'MEMBER');
     vi.setSystemTime(new Date('2026-11-02T17:00Z'));

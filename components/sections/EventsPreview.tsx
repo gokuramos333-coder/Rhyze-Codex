@@ -76,7 +76,7 @@ export async function EventsPreview({
             {showIntro && (
               <p className="mt-4 max-w-2xl text-rhyze-cream/65">
                 Specialty classes and workshops are listed by date, with Rhyze
-                booking, capacity, VIP eligibility, and details in one place.
+                pricing, available spots, and booking details.
               </p>
             )}
           </div>
@@ -141,7 +141,7 @@ export async function EventsPreview({
                     <span className="text-rhyze-gold">${((occurrence.priceCents ?? event.dropInPriceCents ?? 0) / 100).toFixed(0)}</span>
                     <span className="text-rhyze-cream/70">{bookingLabel}</span>
                   </div>
-                  {isMemberClassEvent(event) && <p className="mt-3 text-sm font-bold text-rhyze-gold">Class credits &amp; VIP unlimited welcome</p>}
+                  {isMemberClassEvent(event) && <p className="mt-3 text-sm font-bold text-rhyze-gold">Also accepts class credits and VIP unlimited access</p>}
                 </div>
               </>
             );

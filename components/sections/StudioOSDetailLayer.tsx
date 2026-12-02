@@ -447,7 +447,7 @@ const detailCatalog: Record<string, DetailRecord> = {
     eyebrow: 'Events',
     title: 'Event template detail',
     summary:
-      'Event templates store date, photo, instructor, price, capacity, VIP eligibility, waitlist state, and the customer booking action.',
+      'Event templates store date, photo, instructor, price, capacity, waitlist state, and the customer booking action.',
     sections: [
       {
         title: 'Upcoming events',
@@ -455,7 +455,7 @@ const detailCatalog: Record<string, DetailRecord> = {
           {
             label: 'TCJ Hip-Hop Happy Hour with Tricia',
             value: 'Aug 3 - $30',
-            meta: '17/20 booked - VIP eligible monthly choice',
+            meta: '17/20 booked - VIP event credit accepted',
           },
           {
             label: 'Hypnotic Heels with Nicole',
@@ -484,9 +484,9 @@ const detailCatalog: Record<string, DetailRecord> = {
           { label: 'Date and time', value: 'Required', meta: 'Calendar order' },
           { label: 'Photo', value: 'Required', meta: 'Same-size event card' },
           {
-            label: 'VIP eligibility',
-            value: 'Selectable',
-            meta: 'Controls monthly included event access',
+            label: 'VIP event credit',
+            value: 'Accepted',
+            meta: 'One admission to any studio event',
           },
         ],
       },

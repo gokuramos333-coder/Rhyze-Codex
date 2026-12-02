@@ -1,3 +1,5 @@
+import { isVipMonthlyEventCredit, vipMonthlyCreditCovers } from '@/lib/domain/credits/vip-event-policy';
+import { isPublicEvent } from '@/lib/catalog/member-class-event';
 import type { Prisma } from '@prisma/client';
 import { legacyTrialExpiry, type LegacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { isTwoWeekAccount, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
@@ -36,6 +38,7 @@ type TransferInput = {
   user: { creditAccounts?: OwnerUnlimitedAccount[]; role: string; status: string; instructorProfile: { isActive: boolean } | null; memberships: (VipEntitlementMembership & { activatedAt?: Date | null })[] };
   sourceIsEvent: boolean;
   destinationIsEvent: boolean;
+  destinationSlug?: string;
   destinationStartsAt: Date;
   now: Date;
 };
@@ -55,6 +58,11 @@ export function transferEntitlementAllowed(input: TransferInput) {
   const accountExpiry = input.creditAccountId && input.expiry?.creditAccounts.get(input.creditAccountId);
   if (accountExpiry && accountExpiry <= input.destinationStartsAt) return false;
   if (input.user.status !== 'ACTIVE' || input.sourceIsEvent !== input.destinationIsEvent) return false;
+  const reserved = input.user.creditAccounts?.find(account => account.id === input.creditAccountId);
+  if (input.creditAccountId?.startsWith('vip-event:') || (reserved && isVipMonthlyEventCredit(reserved.label))) {
+    if (!reserved || !isPublicEvent({ isEvent: input.destinationIsEvent, slug: input.destinationSlug }) ||
+        !vipMonthlyCreditCovers({ ...reserved, now: input.now, occurrenceStartsAt: input.destinationStartsAt })) return false;
+  }
   if (input.accessType === 'TWO_WEEK_INTRO' || isTwoWeekAccount({ id: input.creditAccountId ?? '' })) {
     const intro = input.user.creditAccounts?.find(account => account.id === input.creditAccountId);
     return Boolean(intro?.validUntil && introAccountAllows({ ...intro, sourcePurchase: intro.sourcePurchase as { status: string; refundedAmountCents: number } | undefined }, input.destinationStartsAt, input.destinationIsEvent));
