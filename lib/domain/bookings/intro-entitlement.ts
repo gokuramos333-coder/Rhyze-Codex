@@ -20,15 +20,29 @@ export async function introClientAccounts(tx: Tx, userId: string) {
   return [...new Set([userId, ...accounts.map(row => row.id)])];
 }
 async function hasPaidPurchase(tx: Tx, userIds: string[], ignored: string[], plansOnly: boolean) {
-  // The receipt is written only after Stripe confirms the full return of an intro sold without access.
+  // Exempt only a denied intro with a reconciled owner-approved return of the original payment.
   const matches = await tx.$queryRaw<{ id: string }[]>`SELECT p.id FROM "Purchase" p
     JOIN "Product" product ON product.id = p."productId"
     WHERE p."userId" = ANY(${userIds}::text[]) AND p."paidAt" IS NOT NULL
     AND p.id <> ALL(${ignored}::text[])
     ${plansOnly ? Prisma.sql`AND product.kind <> 'DROP_IN' AND p."amountCents" > 0` : Prisma.empty}
     AND NOT EXISTS (
-      SELECT 1 FROM "AuditLog" r WHERE r.id = 'intro-return-receipt:' || p.id
-      AND r.action = 'purchase.intro-return-issued' AND r."entityType" = 'Purchase' AND r."entityId" = p.id
+      SELECT 1 FROM "AuditLog" denied
+      JOIN "PaymentRecord" payment ON payment."purchaseId" = p.id AND payment."userId" = p."userId"
+        AND payment."stripePaymentIntentId" = p."stripePaymentIntentId"
+      JOIN "ApprovedFinancialOperation" op ON op."paymentRecordId" = payment.id AND op.kind = 'REFUND'
+        AND op.state = 'SUCCEEDED' AND op."providerId" IS NOT NULL
+      JOIN "Refund" receipt ON receipt."purchaseId" = p.id AND receipt."stripeRefundId" = op."providerId"
+        AND receipt."amountCents" = op."amountCents"
+      WHERE denied.id = 'intro-return:' || p.id AND denied.action = 'purchase.intro-return-required'
+        AND denied."entityType" = 'Purchase' AND denied."entityId" = p.id
+        AND (p."productId" = ANY(${INTRO_PRODUCT_IDS}::text[]) OR
+          (product.kind = 'INTRO_TRIAL' AND product."trialDays" = 7 AND product."billingInterval" = 'ONE_TIME' AND product."priceCents" = 700))
+        AND p.status = 'REFUNDED' AND p."amountCents" > 0 AND p."refundedAmountCents" = p."amountCents"
+        AND payment.status = 'REFUNDED' AND payment."refundedAmountCents" = p."amountCents"
+        AND payment."amountCents" = p."amountCents" AND payment.currency = p.currency
+        AND NOT EXISTS (SELECT 1 FROM "CreditAccount" credit WHERE credit."sourcePurchaseId" = p.id)
+        AND NOT EXISTS (SELECT 1 FROM "Membership" membership WHERE membership."purchaseId" = p.id)
     ) LIMIT 1`;
   return matches.length > 0;
 }

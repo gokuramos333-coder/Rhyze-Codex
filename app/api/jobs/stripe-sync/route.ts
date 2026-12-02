@@ -1,4 +1,3 @@
-import { reconcileIntroPaymentReturns } from '@/lib/payments/intro-payment-return';
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
@@ -18,13 +17,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const [payments, introReturns, eventCheckouts] = await Promise.all([
+  const [payments, eventCheckouts] = await Promise.all([
     syncRecentStripePaymentRecords(prisma, { lookbackDays: 14, limit: 100 })
       .catch(() => ({ attempted: false as const, synced: 0, reason: 'payment-sync-deferred' })),
-    Promise.resolve().then(() => reconcileIntroPaymentReturns(prisma, getStripe())).catch(() => ({ deferred: true as const })),
     reconcileDueSpecialEventCheckouts().catch(() => ({ deferred: true as const })),
   ]);
-  const result = { ...payments, eventCheckouts, introReturns };
+  const result = { ...payments, eventCheckouts };
   if (!result.attempted) return NextResponse.json(result, { status: 503 });
   // Bounded contact-only retries piggyback on the existing job, without a new
   // schedule or making payment synchronization depend on contact delivery.
