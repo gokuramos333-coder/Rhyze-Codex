@@ -48,7 +48,16 @@ export const emailTemplateCatalog = {
     label: 'Daily member absence report', category: 'Messages', trigger: 'Daily at 9 AM Eastern after owner enables absence follow-up',
     subject: (p) => `Rhyze daily follow-up — ${text(p, 'date', 'today')}`,
     sample: {date:'2026-11-04',count:'3',queued:'1'},
-    present: (p) => ({eyebrow:'Owner follow-up',headline:'Members we haven’t seen in 7 days',paragraphs:[`${text(p,'count','0')} members have not attended a standard class in at least seven days. The attached list includes their last visit, contact details, upcoming bookings and outreach status.`,`${text(p,'queued','0')} new “we miss you” emails were queued. Queued does not mean delivered; check Newsletter history for delivery results.`, 'Each member receives at most one automated message per absence. A new checked-in class resets eligibility. Historical absences and contact restrictions are labeled for staff review; no automatic historical blast is sent. SMS is not connected.'],cta:{label:'Open membership leads',href:'/admin/members/leads'},closing:'Respect do-not-contact and unsubscribe preferences before following up.'}),
+    present: (p) => p.cadence === 'weekly' ? {
+      eyebrow: 'Owner follow-up', headline: 'Weekly studio check-ins',
+      paragraphs: [
+        `${text(p, 'count', '0')} members last checked in at least seven days ago. Classes and events both count as visits. The attached list includes contact details, last visit, upcoming bookings and outreach status.`,
+        `${text(p, 'queued', '0')} check-in emails were queued. See Newsletter history for delivery results.`,
+        'A member can receive another check-in seven days after the last accepted email. A new visit restarts the seven-day wait. Members already away when weekly check-ins began are included. An upcoming booking does not restart the wait.',
+      ],
+      cta: { label: 'Open membership leads', href: '/admin/members/leads' },
+      closing: 'Respect do-not-contact and unsubscribe preferences before following up.',
+    } : ({eyebrow:'Owner follow-up',headline:'Members we haven’t seen in 7 days',paragraphs:[`${text(p,'count','0')} members have not attended a standard class in at least seven days. The attached list includes their last visit, contact details, upcoming bookings and outreach status.`,`${text(p,'queued','0')} new “we miss you” emails were queued. Queued does not mean delivered; check Newsletter history for delivery results.`, 'Each member receives at most one automated message per absence. A new checked-in class resets eligibility. Historical absences and contact restrictions are labeled for staff review; no automatic historical blast is sent. SMS is not connected.'],cta:{label:'Open membership leads',href:'/admin/members/leads'},closing:'Respect do-not-contact and unsubscribe preferences before following up.'}),
   },
   SOMBLE_BILLING_RECOVERY: {
     label: 'Somble founding membership billing recovery', category: 'Memberships & payments', trigger: 'Only after an owner explicitly approves and queues a reviewed member recovery invitation',

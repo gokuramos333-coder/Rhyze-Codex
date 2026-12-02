@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { buildBirthdayReminderPlans } from '@/lib/domain/birthdays/birthday-reminders';
+import { runBirthdayGifts } from '@/lib/domain/birthdays/run-birthday-class';
 import { queueEmail } from '@/lib/notifications/email-queue';
 
 export async function POST(request: Request) {
@@ -40,7 +41,9 @@ export async function POST(request: Request) {
 
   await Promise.all(plans.map((plan) => queueEmail(prisma, plan)));
 
+  const gifts = await runBirthdayGifts();
   return NextResponse.json({
+    birthdayGifts: gifts,
     peopleChecked: people.length,
     emailsQueued: plans.length,
     monthlyEmails: plans.filter((plan) => plan.kind === 'MONTHLY').length,

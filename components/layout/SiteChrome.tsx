@@ -7,7 +7,7 @@ import { Footer } from '@/components/layout/Footer';
 import { Header } from '@/components/layout/Header';
 import { usesStudioChrome } from '@/lib/site-chrome';
 
-export function SiteChrome({ children }: { children: ReactNode }) {
+export function SiteChrome({ children, birthdaySignup = false }: { children: ReactNode; birthdaySignup?: boolean }) {
   const pathname = usePathname();
   const studioChrome = usesStudioChrome(pathname);
 
@@ -21,7 +21,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
       <div id="content" className="pt-44">
         {children}
       </div>
-      <Footer />
+      <Footer birthdaySignup={birthdaySignup} />
       <CartDrawer />
     </>
   );

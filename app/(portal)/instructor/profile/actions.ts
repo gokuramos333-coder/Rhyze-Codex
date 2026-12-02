@@ -1,4 +1,5 @@
 'use server';
+import { runBirthdayGifts } from '@/lib/domain/birthdays/run-birthday-class';
 
 import type { CredentialType } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
@@ -78,6 +79,7 @@ export async function updateInstructorBirthdayAction(formData: FormData) {
     update: { dateOfBirth },
     create: { userId: user.id, dateOfBirth },
   });
+  await runBirthdayGifts(user.id);
   revalidatePath('/instructor/profile');
   redirect('/instructor/profile?saved=birthday');
 }

@@ -1,4 +1,5 @@
-import { ABSENCE_TEMPLATE, absenceStillDeliverable } from '@/lib/domain/engagement/member-absence';
+import { BIRTHDAY_GIFT_TEMPLATE, birthdayEmailEnabled, birthdayStillDeliverable } from '@/lib/domain/birthdays/birthday-class';
+import { ABSENCE_TEMPLATE, WEEKLY_ABSENCE_TEMPLATE, absenceStillDeliverable } from '@/lib/domain/engagement/member-absence';
 import { Resend } from 'resend';
 import { prisma } from '@/lib/db/prisma';
 import {
@@ -57,11 +58,15 @@ export async function runNewsletterBatch() {
   for (const c of due) {
     if (c.segment === 'NEWSLETTER_V1') await prepareCampaign(c.id);
   }
+  const pausedTemplates: string[] = [];
+  if (process.env.MEMBER_ABSENCE_ENABLED !== 'true' || process.env.MEMBER_ABSENCE_OUTREACH_ENABLED !== 'true') pausedTemplates.push(ABSENCE_TEMPLATE);
+  if (pausedTemplates.includes(ABSENCE_TEMPLATE) || process.env.MEMBER_ABSENCE_WEEKLY_ENABLED !== 'true') pausedTemplates.push(WEEKLY_ABSENCE_TEMPLATE);
+  if (!birthdayEmailEnabled()) pausedTemplates.push(BIRTHDAY_GIFT_TEMPLATE);
   const pending = await prisma.newsletterRecipient.findMany({
     where: {
       status: { in: ['QUEUED', 'RETRY'] },
       nextAttemptAt: { lte: new Date() },
-      campaign: { status: 'SENDING', ...((process.env.MEMBER_ABSENCE_ENABLED !== 'true' || process.env.MEMBER_ABSENCE_OUTREACH_ENABLED !== 'true') ? { templateType: { not: ABSENCE_TEMPLATE } } : {}) },
+      campaign: { status: 'SENDING', ...(pausedTemplates.length ? { templateType: { notIn: pausedTemplates } } : {}) },
     },
     orderBy: { createdAt: 'asc' },
     take: 20,
@@ -83,7 +88,8 @@ export async function runNewsletterBatch() {
       },
     });
     if (!claimed.count) continue;
-    const current = (await loadCustomers(30, true)).filter(
+    const birthdayGift = recipient.campaign.templateType === BIRTHDAY_GIFT_TEMPLATE;
+    const current = birthdayGift ? [] : (await loadCustomers(30, true)).filter(
       (c) => c.email.trim().toLowerCase() === recipient.email,
     );
     const suppression = await prisma.marketingSuppression.findUnique({
@@ -91,9 +97,7 @@ export async function runNewsletterBatch() {
     });
     const reason =
       suppression?.reason ||
-      (!current.length
-        ? 'Recipient unavailable'
-        : current.map((c) => eligibility(c)).find(Boolean));
+      (!birthdayGift && (!current.length ? 'Recipient unavailable' : current.map((c) => eligibility(c)).find(Boolean)));
     if (reason) {
       await prisma.newsletterRecipient.update({
         where: { id: recipient.id },
@@ -111,8 +115,12 @@ export async function runNewsletterBatch() {
       });
       continue;
     }
-    if (latest.templateType === ABSENCE_TEMPLATE && !await absenceStillDeliverable(prisma, latest.sentSnapshot)) {
-      await prisma.newsletterRecipient.update({where:{id:recipient.id},data:{status:'EXCLUDED',exclusionReason:'Member returned, booked a future visit, or absence changed',leaseAt:null}});
+    if ([ABSENCE_TEMPLATE, WEEKLY_ABSENCE_TEMPLATE].includes(latest.templateType) && !await absenceStillDeliverable(prisma, latest.sentSnapshot, new Date(), process.env.MEMBER_ABSENCE_WEEKLY_ENABLED === 'true')) {
+      await prisma.newsletterRecipient.update({where:{id:recipient.id},data:{status:'EXCLUDED',exclusionReason:'Member is no longer eligible for this follow-up',leaseAt:null}});
+      continue;
+    }
+    if (latest.templateType === BIRTHDAY_GIFT_TEMPLATE && !await birthdayStillDeliverable(prisma, latest.sentSnapshot)) {
+      await prisma.newsletterRecipient.update({ where: { id: recipient.id }, data: { status: 'EXCLUDED', exclusionReason: 'Birthday email is no longer eligible', leaseAt: null } });
       continue;
     }
     const snapshot = latest.sentSnapshot as unknown as FrozenNewsletter;
