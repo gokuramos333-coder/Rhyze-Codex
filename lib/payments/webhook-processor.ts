@@ -1,7 +1,7 @@
 import { fulfillGiftCheckout } from '@/lib/gift-certificates/fulfillment';
 import { INTRO_ACCOUNT_PREFIX, isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
 import { isTwoWeekIntroEligible, introClientAccounts } from '@/lib/domain/bookings/intro-entitlement';
-import { recordIntroPaymentReturn } from '@/lib/payments/intro-payment-return';
+import { recordIntroWithoutAccess } from '@/lib/payments/intro-payment-return';
 import { bindEventPayment, retainedEventAdjustment, type EventCaptureProof } from './event-capture-evidence';
 import { lockCheckoutEvidence } from './black-friday-checkout';
 import { specialEventIdentity } from './black-friday-new-friend';
@@ -428,11 +428,14 @@ async function fulfillProductPurchase(
     where: { id: action.purchaseId },
     include: { product: true, membership: true },
   });
+  const introPurchase = prior && (isNewIntro(prior.productId) || isSevenDayFlyer(prior.product));
+  // Owner approval acquires financial ownership before the entitlement and receipt rows.
+  if (introPurchase && action.paymentIntentId) await financialLock(tx, null, action.paymentIntentId);
   if (prior && isNewIntro(prior.productId)) await lockMembershipEntitlements(tx, prior.userId);
   // Pack settlement and reversal share Purchase -> PaymentRecord lock order.
   // Reread after waiting: a distinct/delayed success is not authority to undo
   // a refund or dispute, nor to rewrite the receipt or grant credits again.
-  if (prior?.product.kind === 'CLASS_PACK' && prior.product.billingInterval === 'ONE_TIME') {
+  if (prior && ((prior.product.kind === 'CLASS_PACK' && prior.product.billingInterval === 'ONE_TIME') || introPurchase)) {
     await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${action.purchaseId} FOR UPDATE`;
     prior = await tx.purchase.findUnique({
       where: { id: action.purchaseId },
@@ -452,13 +455,24 @@ async function fulfillProductPurchase(
         ['REFUNDED', 'PARTIALLY_REFUNDED', 'DISPUTED'].includes(payment.status))
     )) return;
   }
-  let returnIntroPayment = false;
-  if (prior && isNewIntro(prior.productId)) {
+  const session = event.data.object as Stripe.Checkout.Session;
+  const noCharge = action.amountCents === 0 && !action.paymentIntentId && session.payment_status === 'no_payment_required';
+  const legacySaleClosed = prior && isSevenDayFlyer(prior.product) && !prior.paidAt && !prior.product.isPublic &&
+    prior.product.availabilityEnd && action.occurredAt >= prior.product.availabilityEnd;
+  let returnIntroPayment = Boolean(legacySaleClosed);
+  if (prior && (isNewIntro(prior.productId) || legacySaleClosed)) {
     if (action.amountCents !== prior.amountCents || action.currency !== prior.currency ||
-        !action.paymentIntentId || action.subscriptionId || (prior.stripeCheckoutSessionId && prior.stripeCheckoutSessionId !== action.sessionId))
-      throw Error('Intro checkout does not match its recorded one-time purchase.');
+        (action.amountCents === 0 ? !noCharge : !action.paymentIntentId) || action.subscriptionId ||
+        (prior.stripePaymentIntentId && prior.stripePaymentIntentId !== action.paymentIntentId) ||
+        (prior.stripeCheckoutSessionId && prior.stripeCheckoutSessionId !== action.sessionId) ||
+        (session.client_reference_id && session.client_reference_id !== prior.id) ||
+        (session.metadata?.userId && session.metadata.userId !== prior.userId) ||
+        (session.metadata?.productId && session.metadata.productId !== prior.productId))
+      throw Error('Intro checkout requires a matching one-time purchase and payment.');
     if (prior.paidAt) return;
-    returnIntroPayment = !await isTwoWeekIntroEligible(tx, await introClientAccounts(tx, prior.userId), prior.id);
+    if (prior.status === 'FAILED' && await tx.auditLog.findUnique({ where: { id: 'intro-return:' + prior.id }, select: { id: true } })) return;
+    if (!legacySaleClosed)
+      returnIntroPayment = noCharge || !await isTwoWeekIntroEligible(tx, await introClientAccounts(tx, prior.userId), prior.id);
   }
   const classTicket = classTicketBinding(prior?.policyAcceptance);
   if (classTicket && (action.amountCents !== classTicket.amountCents || action.currency !== 'usd')) {
@@ -476,18 +490,34 @@ async function fulfillProductPurchase(
       include: { product: true, membership: true },
     });
   }
-  const legacySaleClosed = prior && isSevenDayFlyer(prior.product) && !prior.paidAt && !prior.product.isPublic &&
-    prior.product.availabilityEnd && action.occurredAt >= prior.product.availabilityEnd;
-  if (legacySaleClosed) {
-    if (!action.paymentIntentId || action.subscriptionId || action.amountCents !== prior!.amountCents || action.currency !== prior!.currency)
-      throw Error('Closed flyer checkout requires a matching paid receipt.');
-    returnIntroPayment = true;
+  if (prior && returnIntroPayment) {
+    const matches = await tx.paymentRecord.findMany({ where: { OR: [
+      { purchaseId: prior.id },
+      ...(action.paymentIntentId ? [{ stripePaymentIntentId: action.paymentIntentId }] : []),
+      ...(action.sessionId ? [{ stripeCheckoutSessionId: action.sessionId }] : []),
+    ] } });
+    if (matches.length > 1 || matches.some(payment =>
+      (payment.userId && payment.userId !== prior!.userId) || (payment.purchaseId && payment.purchaseId !== prior!.id) ||
+      (payment.stripePaymentIntentId && payment.stripePaymentIntentId !== action.paymentIntentId) ||
+      (payment.stripeCheckoutSessionId && payment.stripeCheckoutSessionId !== action.sessionId) ||
+      (payment.stripeCustomerId && action.customerId && payment.stripeCustomerId !== action.customerId) ||
+      payment.membershipId || payment.bookingId || payment.commerceOrderId || payment.stripeInvoiceId ||
+      payment.stripeSubscriptionId || payment.kind !== 'PRODUCT_PURCHASE' || payment.status !== 'SUCCEEDED' ||
+      payment.amountCents !== action.amountCents || payment.currency !== action.currency))
+      throw Error('Unfulfilled intro has a conflicting original payment; investigate its ownership.');
+    if (prior.membership || await tx.creditAccount.findUnique({ where: { sourcePurchaseId: prior.id }, select: { id: true } }))
+      throw Error('Existing intro access requires manual reconciliation.');
+    if (noCharge) {
+      await recordIntroWithoutAccess(tx, prior, legacySaleClosed ? 'flyer_sales_closed' : 'intro_ineligible');
+      await tx.purchase.update({ where: { id: prior.id }, data: { status: 'FAILED', failedAt: action.occurredAt } });
+      return;
+    }
   }
   // Cancellation takes this same purchase row lock before writing its receipt.
   // Read after the lock: a delayed/replayed checkout cannot restore trial access
   // or rewrite settled/refunded financial records after local cancellation.
   if (prior?.product.kind === 'INTRO_TRIAL') {
-    if (prior.paidAt && !prior.membership && await tx.auditLog.findFirst({
+    if ((prior.paidAt || prior.status === 'FAILED') && !prior.membership && await tx.auditLog.findFirst({
       where: { id: 'intro-return:' + prior.id }, select: { id: true },
     })) return;
     const cancelled = prior.membership && await tx.auditLog.findFirst({
@@ -627,7 +657,8 @@ async function fulfillProductPurchase(
           ...financials,
           customerName: purchase.user.name,
           customerEmail: purchase.user.email,
-          stripeCustomerId: action.customerId,
+          stripeCustomerId: returnIntroPayment ? action.customerId ?? undefined : action.customerId,
+          ...(returnIntroPayment ? { stripePaymentIntentId: action.paymentIntentId } : {}),
           stripeCheckoutSessionId: action.sessionId,
           occurredAt: action.occurredAt,
         },
@@ -674,8 +705,8 @@ async function fulfillProductPurchase(
       }
     }
   }
-  if (returnIntroPayment && action.paymentIntentId) {
-    await recordIntroPaymentReturn(tx, purchase.id, legacySaleClosed ? 'flyer_sales_closed' : 'intro_ineligible');
+  if (returnIntroPayment) {
+    await recordIntroWithoutAccess(tx, purchase, legacySaleClosed ? 'flyer_sales_closed' : 'intro_ineligible');
     return;
   }
   if (purchase.discountCents > 0 && !purchase.discountCampaignId) {

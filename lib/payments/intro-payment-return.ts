@@ -1,64 +1,39 @@
-import type { Prisma, PrismaClient } from '@prisma/client';
-import type Stripe from 'stripe';
-import { assertFinancialSubmission, withFinancialRelease } from '@/lib/payments/financial-release';
-import { financialLedgerLock } from '@/lib/payments/refund-review';
-import { queueEmail } from '@/lib/notifications/email-queue';
-import { assertStripeObjectMode } from '@/lib/payments/stripe-mode';
+import type { Prisma } from '@prisma/client';
+import { requestFinancialReview } from './refund-review';
 
-const requested = 'purchase.intro-return-required';
-export async function recordIntroPaymentReturn(tx: Prisma.TransactionClient, purchaseId: string, reason: string) {
+type IntroWithoutAccess = {
+  id: string;
+  userId: string;
+  stripePaymentIntentId: string | null;
+  amountCents: number;
+  currency: string;
+};
+
+export async function recordIntroWithoutAccess(
+  tx: Prisma.TransactionClient,
+  purchase: IntroWithoutAccess,
+  reason: 'flyer_sales_closed' | 'intro_ineligible',
+) {
+  const hasCharge = purchase.amountCents > 0;
   await tx.auditLog.upsert({
-    where: { id: 'intro-return:' + purchaseId }, update: {},
-    create: { id: 'intro-return:' + purchaseId, entityType: 'Purchase', entityId: purchaseId, action: requested, after: { reason } },
+    where: { id: 'intro-return:' + purchase.id }, update: {},
+    create: { id: 'intro-return:' + purchase.id, entityType: 'Purchase', entityId: purchase.id,
+      action: hasCharge ? 'purchase.intro-return-required' : 'purchase.intro-no-charge',
+      after: { reason, amountCents: purchase.amountCents, currency: purchase.currency, paymentIntentId: purchase.stripePaymentIntentId } },
   });
-}
-
-/** Signed settlement records the obligation. The scheduled Stripe sync processes it only
- * from the enabled financial deployment, even after the original webhook's retry window. */
-export async function reconcileIntroPaymentReturns(db: PrismaClient, stripe: Stripe) {
-  const due = await db.$queryRaw<{ id: string }[]>`
-    SELECT a."entityId" AS id FROM "AuditLog" a
-    WHERE a.action = ${requested} AND NOT EXISTS (
-      SELECT 1 FROM "AuditLog" done WHERE done.id = 'intro-return-receipt:' || a."entityId")
-    ORDER BY a."createdAt" LIMIT 20`;
-  let completed = 0;
-  let deferred = 0;
-  for (const { id } of due) {
-    try {
-      const settled = await withFinancialRelease(db, async (tx, deadline) => {
-        const purchase = await tx.purchase.findUniqueOrThrow({ where: { id }, include: { product: true, user: true } });
-        const intent = purchase.stripePaymentIntentId;
-        if (!intent || !purchase.paidAt) throw Error('Missing paid intro receipt.');
-        const payment = await tx.paymentRecord.findUniqueOrThrow({ where: { stripePaymentIntentId: intent } });
-        if (payment.purchaseId !== id || payment.amountCents !== purchase.amountCents || payment.currency !== purchase.currency) throw Error('Intro receipt requires review.');
-        await financialLedgerLock(tx, payment.id);
-        if (await tx.auditLog.findUnique({ where: { id: 'intro-return-receipt:' + id } })) return false;
-        const pi = await stripe.paymentIntents.retrieve(intent, { expand: ['latest_charge'] }, { timeout: 5000, maxNetworkRetries: 0 });
-        assertStripeObjectMode(pi);
-        const charge = pi.latest_charge;
-        if (!charge || typeof charge === 'string' || charge.disputed || !charge.paid || !charge.captured ||
-            charge.amount_captured !== purchase.amountCents || charge.currency !== purchase.currency ||
-            pi.status !== 'succeeded' || pi.metadata.purchaseId !== id) throw Error('Unverified intro charge.');
-        const previous = await stripe.refunds.list({ charge: charge.id, limit: 100 }, { timeout: 5000, maxNetworkRetries: 0 });
-        let refund = previous.data.find(r => r.metadata?.introReturnPurchaseId === id);
-        if (!refund) {
-          // Any unrelated adjustment requires reconciliation, never a second full refund.
-          if (charge.amount_refunded || previous.data.length || previous.has_more) throw Error('Prior intro adjustment requires review.');
-          await assertFinancialSubmission(tx, deadline);
-          refund = await stripe.refunds.create({ charge: charge.id, amount: purchase.amountCents, metadata: { introReturnPurchaseId: id } },
-            { idempotencyKey: 'intro-ineligible-' + id, maxNetworkRetries: 0, timeout: 6000 });
-        }
-        if (!refund.id || refund.amount !== purchase.amountCents || refund.currency !== purchase.currency ||
-            refund.status !== 'succeeded' || refund.charge !== charge.id) return false;
-        await tx.auditLog.create({ data: { id: 'intro-return-receipt:' + id, action: 'purchase.intro-return-issued',
-          entityType: 'Purchase', entityId: id, after: { refundId: refund.id, amountCents: refund.amount } } });
-        await queueEmail(tx, { userId: purchase.userId, to: purchase.user.email, subject: 'Your intro payment is being returned',
-          template: 'PAYMENT_REFUND_CONFIRMATION', dedupeKey: 'intro-refund:' + id,
-          payload: { name: purchase.user.name ?? 'Rhyzer', itemName: purchase.product.name, amount: refund.amount, billingUrl: '/member/billing' } });
-        return true;
-      });
-      if (settled) completed++; else deferred++;
-    } catch { deferred++; }
+  if (hasCharge) {
+    if (!purchase.stripePaymentIntentId) throw Error('Exact intro payment receipt required for owner review.');
+    await requestFinancialReview(tx, {
+      paymentIntentId: purchase.stripePaymentIntentId,
+      reason: 'No intro access was granted. Review the full refund of this original payment.',
+    });
   }
-  return { completed, deferred };
+  const dedupeKey = 'intro-no-access:' + purchase.id;
+  await tx.inAppNotification.upsert({
+    where: { dedupeKey }, update: {},
+    create: { dedupeKey, userId: purchase.userId, link: '/member/billing', title: 'Your intro offer could not be activated',
+      body: hasCharge
+        ? 'Your payment was received, and no intro classes were added. The studio owners will review your payment for a full refund. Please do not pay again.'
+        : 'No payment was collected and no intro classes were added. Contact the studio if you need help with your eligibility.' },
+  });
 }

@@ -7,6 +7,7 @@ import {
 } from '@/components/holiday-offers/packages';
 import { normalizeFriendPhone } from '@/lib/payments/black-friday-new-friend';
 import { buildCheckoutWalletParameters } from '@/lib/payments/checkout-config';
+import { assertFinancialSubmission, withFinancialRelease } from '@/lib/payments/financial-release';
 
 const name = z
   .string()
@@ -95,7 +96,8 @@ export async function createGiftCheckout(
     state: shipping(input.state),
     zip: shipping(input.zip),
   };
-  const order = await db.giftCertificateOrder.upsert({
+  // Commit the order ID before Stripe can accept a session. A retry keeps the same idempotency key.
+  const order = await withFinancialRelease(db, tx => tx.giftCertificateOrder.upsert({
     where: { requestKey: input.requestKey },
     update: {},
     create: {
@@ -106,7 +108,7 @@ export async function createGiftCheckout(
       classCount: gift.classes,
       eventCount: gift.events,
     },
-  });
+  }));
   if (
     Object.entries(details).some(
       ([key, value]) => order[key as keyof typeof details] !== value,
@@ -140,42 +142,41 @@ export async function createGiftCheckout(
     );
   }
   const metadata = { giftCertificateOrderId: order.id };
-  const session = order.stripeSessionId
-    ? await stripe.checkout.sessions.retrieve(order.stripeSessionId)
-    : await stripe.checkout.sessions.create(
-        {
-          mode: 'payment',
-          payment_method_types: ['card'],
-          customer_email: order.buyerEmail,
-          client_reference_id: order.id,
-          metadata,
-          payment_intent_data: { metadata },
-          ...buildCheckoutWalletParameters(),
-          line_items: [
-            {
-              quantity: 1,
-              price_data: {
-                currency: 'usd',
-                unit_amount: order.amountCents,
-                product_data: {
-                  name: 'Rhyze Gift Certificate · ' + gift.name,
-                  description: giftContents(gift),
-                },
-              },
-            },
-          ],
-          success_url: origin + '/gift-certificates?purchase=success',
-          cancel_url: origin + '/gift-certificates?purchase=cancelled',
+  const params: Stripe.Checkout.SessionCreateParams = {
+    mode: 'payment',
+    payment_method_types: ['card'],
+    customer_email: order.buyerEmail,
+    client_reference_id: order.id,
+    metadata,
+    payment_intent_data: { metadata },
+    ...buildCheckoutWalletParameters(),
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: 'usd',
+          unit_amount: order.amountCents,
+          product_data: {
+            name: 'Rhyze Gift Certificate · ' + gift.name,
+            description: giftContents(gift),
+          },
         },
-        { idempotencyKey: 'gift-checkout:' + order.id },
-      );
-
-  if (!order.stripeSessionId) {
-    await db.giftCertificateOrder.updateMany({
+      },
+    ],
+    success_url: origin + '/gift-certificates?purchase=success',
+    cancel_url: origin + '/gift-certificates?purchase=cancelled',
+  };
+  const session = await withFinancialRelease(db, async (tx, deadline) => {
+    const options = { timeout: 10000, maxNetworkRetries: 0 };
+    if (order.stripeSessionId) return stripe.checkout.sessions.retrieve(order.stripeSessionId, {}, options);
+    await assertFinancialSubmission(tx, deadline);
+    const created = await stripe.checkout.sessions.create(params, { ...options, idempotencyKey: 'gift-checkout:' + order.id });
+    await tx.giftCertificateOrder.updateMany({
       where: { id: order.id, stripeSessionId: null },
-      data: { stripeSessionId: session.id },
+      data: { stripeSessionId: created.id },
     });
-  }
+    return created;
+  });
   if (confirmedExpired(session))
     throw new GiftCheckoutConflict(
       'The previous checkout expired. You can start a new checkout.',

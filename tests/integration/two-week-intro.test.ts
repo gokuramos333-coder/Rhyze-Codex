@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Stripe from 'stripe';
-import { reconcileIntroPaymentReturns } from '@/lib/payments/intro-payment-return';
+import { approveFinancialOperation, type FinancialProvider, type ReviewRow } from '@/lib/payments/refund-review';
+import type { BoundReceipt } from '@/lib/payments/refund-review-policy';
+import { linkStripePaymentRecordToMember } from '@/lib/admin/stripe-payment-linking';
 import { introWindow } from '@/lib/domain/bookings/two-week-intro';
 
 const f = vi.hoisted(() => ({ auth: vi.fn(), create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), refund: vi.fn() }));
@@ -74,6 +76,40 @@ describe.skipIf(!process.env.INTRO_TEST_DATABASE_URL)('two-week intro against di
         currency: 'usd', payment_intent: 'pi_' + purchase.id, metadata: { purchaseId: purchase.id } } } } as unknown as Stripe.Event;
     await db.$transaction(tx => processStripeEvent(tx, event));
     return db.creditAccount.findUnique({ where: { sourcePurchaseId: purchase.id }, include: { entries: true } });
+  }
+  async function approveReturn(purchaseId: string) {
+    const payment = await db.paymentRecord.findFirstOrThrow({ where: { purchaseId } });
+    const reviews = await db.$queryRaw<ReviewRow[]>`SELECT * FROM "FinancialReview" WHERE "paymentRecordId"=${payment.id}`;
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toMatchObject({ requesterId: null, resolvedAt: null });
+    expect(reviews[0].reason).toContain('No intro access');
+    const owner = await db.user.upsert({ where: { email: 'vanessa@rhyzefit.com' }, update: {},
+      create: { email: 'vanessa@rhyzefit.com', role: 'OWNER' } });
+    let receipt: BoundReceipt | null = null;
+    const provider: FinancialProvider = {
+      inspect: async () => ({ paymentIntentId: payment.stripePaymentIntentId!, chargeId: 'ch_' + purchaseId,
+        customerId: 'customer', cardId: 'card', accountId: 'account', livemode: false, bookingId: null,
+        userId, originalAmountCents: payment.amountCents, refundedBeforeCents: 0, amountCents: payment.amountCents,
+        currency: payment.currency, evidence: 'Fixture receipt' }),
+      submit: vi.fn(async (op, beforeSubmission) => {
+        await beforeSubmission();
+        receipt = { id: 're_' + op.id, operationId: op.id, paymentIntentId: op.payload.paymentIntentId,
+          chargeId: op.payload.chargeId, amountCents: payment.amountCents, currency: payment.currency, status: 'succeeded' };
+        return receipt.id;
+      }),
+      receipt: async () => receipt,
+    };
+    const input = { actorId: userId, kind: 'REFUND' as const, paymentRecordId: payment.id, reviewId: reviews[0].id,
+      reviewVersion: reviews[0].version, expectedAmountCents: payment.amountCents, reason: 'Approve the unfulfilled intro return' };
+    await expect(approveFinancialOperation(db, provider, input)).rejects.toThrow('Only active owners');
+    expect(provider.submit).not.toHaveBeenCalled();
+    const approved = await approveFinancialOperation(db, provider, { ...input, actorId: owner.id });
+    expect(approved.state).toBe('SUCCEEDED');
+    await approveFinancialOperation(db, provider, { ...input, actorId: owner.id });
+    expect(provider.submit).toHaveBeenCalledTimes(1);
+    expect(await db.purchase.findUnique({ where: { id: purchaseId } })).toMatchObject({ status: 'REFUNDED', refundedAmountCents: payment.amountCents });
+    expect(vi.mocked((await import('@/lib/notifications/email-queue')).queueEmail)).toHaveBeenCalledWith(expect.anything(),
+      expect.objectContaining({ dedupeKey: 'financial-refund-confirmed:' + approved.id }));
   }
   async function paidFlyer(daysAgo: number) {
     const paidAt = new Date(Date.now() - daysAgo * 86400000);
@@ -159,17 +195,27 @@ describe.skipIf(!process.env.INTRO_TEST_DATABASE_URL)('two-week intro against di
       eligibleCategoryIds: [],
     } });
     const purchase = await db.purchase.create({ data: {
-      productId: flyer.id, userId, amountCents: 700, stripeCheckoutSessionId: 'cs_' + randomUUID(),
+      productId: flyer.id, userId, amountCents: 650, stripeCheckoutSessionId: 'cs_' + randomUUID(),
     } });
     expect(await fulfill(flyer.id)).toBeNull();
     expect(await db.auditLog.findUnique({ where: { id: 'intro-return:' + purchase.id } })).toMatchObject({
       after: { reason: 'flyer_sales_closed' },
     });
     expect(await checkout(three)).toContain('trial-ineligible');
-    await db.auditLog.create({ data: {
-      id: 'intro-return-receipt:' + purchase.id, action: 'purchase.intro-return-issued',
-      entityType: 'Purchase', entityId: purchase.id, after: { refundId: 're_test', amountCents: 700 },
-    } });
+    const payment = await db.paymentRecord.findFirstOrThrow({ where: { purchaseId: purchase.id } });
+    expect(await db.inAppNotification.findUnique({ where: { dedupeKey: 'intro-no-access:' + purchase.id } }))
+      .toMatchObject({ userId, link: '/member/billing' });
+    const memberEmail = (await db.user.findUniqueOrThrow({ where: { id: userId } })).email;
+    await db.paymentRecord.update({ where: { id: payment.id }, data: { purchaseId: null } });
+    expect(await db.$transaction(tx => linkStripePaymentRecordToMember(tx, {
+      paymentRecordId: payment.id, memberEmail, actorId: userId, grantIntroTrial: true,
+    }))).toMatchObject({ ok: false, reason: 'intro-trial-already-granted' });
+    await db.paymentRecord.update({ where: { id: payment.id }, data: { purchaseId: purchase.id } });
+    await approveReturn(purchase.id);
+    // The same verified refund on an ordinary sale does not erase purchase history.
+    const denial = await db.auditLog.delete({ where: { id: 'intro-return:' + purchase.id } });
+    expect(await checkout(three)).toContain('trial-ineligible');
+    await db.auditLog.create({ data: { id: denial.id, entityType: 'Purchase', entityId: purchase.id, action: denial.action } });
     expect(await checkout(three)).toContain('example.invalid');
     expect((await fulfill(three))?.entries).toMatchObject([{ type: 'GRANT', quantity: 3 }]);
     expect(await checkout(unlimited)).toContain('trial-ineligible');
@@ -200,26 +246,57 @@ describe.skipIf(!process.env.INTRO_TEST_DATABASE_URL)('two-week intro against di
     expect(await book((await occurrence(32)).id)).toContain('result=confirmed');
     expect(await book((await occurrence(34)).id)).toContain('result=access');
   });
-  it('refunds a checkout which settled after the customer ceased to be eligible', async () => {
+  it('records a closed zero-dollar flyer without a cash review or a class, even on replay', async () => {
+    const product = await db.product.create({ data: {
+      slug: randomUUID(), name: 'Seven-day flyer', description: '', kind: 'INTRO_TRIAL', trialDays: 7,
+      priceCents: 700, isPublic: false, availabilityEnd: new Date(Date.now() - 60000), eligibleCategoryIds: [],
+    } });
+    const purchase = await db.purchase.create({ data: { productId: product.id, userId, amountCents: 0, stripeCheckoutSessionId: 'cs_' + randomUUID() } });
+    const event = { id: 'evt_' + randomUUID(), livemode: false, type: 'checkout.session.completed', created: Math.floor(Date.now()/1000),
+      data: { object: { id: purchase.stripeCheckoutSessionId, mode: 'payment', status: 'complete', payment_status: 'no_payment_required',
+        amount_total: 0, currency: 'usd', metadata: { purchaseId: purchase.id } } } } as unknown as Stripe.Event;
+    const invalid = { ...event, id: 'evt_' + randomUUID(), data: { object: { ...event.data.object,
+      payment_status: 'paid', payment_intent: 'pi_' + randomUUID() } } } as Stripe.Event;
+    await expect(db.$transaction(tx => processStripeEvent(tx, invalid))).rejects.toThrow('matching');
+    for (const id of [event.id, 'evt_' + randomUUID()]) await db.$transaction(tx => processStripeEvent(tx, { ...event, id }));
+    expect(await db.purchase.findUnique({ where: { id: purchase.id } })).toMatchObject({ paidAt: null, status: 'FAILED' });
+    expect(await db.auditLog.findUnique({ where: { id: 'intro-return:' + purchase.id } })).toMatchObject({ action: 'purchase.intro-no-charge' });
+    expect(await db.paymentRecord.count({ where: { purchaseId: purchase.id } })).toBe(0);
+    expect(await db.membership.count({ where: { purchaseId: purchase.id } })).toBe(0);
+    expect(await db.creditAccount.count({ where: { sourcePurchaseId: purchase.id } })).toBe(0);
+    expect(await checkout(three)).toContain('example.invalid');
+  });
+  it('does not take ownership of another receipt for an unfulfilled purchase', async () => {
+    expect(await checkout(three)).toContain('example.invalid');
+    await db.sombleClientProfile.create({ data: { userId, sourceStatus: 'active', sourceJoinedAt: new Date(), totalWorkouts: 1, sourceFile: 'test' } });
+    const purchase = await db.purchase.findFirstOrThrow({ where: { userId } });
+    const other = await db.user.create({ data: { email: randomUUID() + '@example.invalid' } });
+    const unrelated = await db.paymentRecord.create({ data: { userId: other.id, kind: 'PRODUCT_PURCHASE',
+      status: 'SUCCEEDED', amountCents: 3900, stripeEventId: randomUUID(), stripePaymentIntentId: 'pi_' + purchase.id } });
+    await expect(fulfill(three)).rejects.toThrow('conflicting original payment');
+    expect(await db.paymentRecord.findUnique({ where: { id: unrelated.id } })).toMatchObject({ userId: other.id, purchaseId: null });
+    expect(await db.auditLog.findUnique({ where: { id: 'intro-return:' + purchase.id } })).toBeNull();
+  });
+  it('does not grant an intro or reopen a partially refunded receipt when settlement is replayed', async () => {
     expect(await checkout(three)).toContain('example.invalid');
     await db.sombleClientProfile.create({ data: { userId, sourceStatus: 'active', sourceJoinedAt: new Date(), totalWorkouts: 1, sourceFile: 'test' } });
     expect(await fulfill(three)).toBeNull();
     const purchase = await db.purchase.findFirstOrThrow({ where: { userId } });
-    const charge = { id: 'ch_' + purchase.id, paid: true, captured: true, amount_captured: 3900, amount_refunded: 0, currency: 'usd' };
-    const provider = { paymentIntents: { retrieve: vi.fn(async () => ({ id: 'pi_' + purchase.id, status: 'succeeded', metadata: { purchaseId: purchase.id }, latest_charge: charge })) },
-      refunds: { list: vi.fn(async () => ({ data: [], has_more: false })), create: f.refund } } as unknown as Stripe;
-    vi.stubEnv('RHYZE_FINANCIAL_DEPLOY_ID', 'aaaaaaaaaaaaaaaaaaaaaaaa');
-    vi.stubEnv('RHYZE_FINANCIAL_SOURCE_SHA', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
-    await db.$executeRaw`UPDATE "FinancialRelease" SET "enabledDeployId"=null, "sourceSha"=null, "evidenceHash"=null, "activatedAt"=null WHERE id='rhyze'`;
-    expect(await reconcileIntroPaymentReturns(db, provider)).toMatchObject({ completed: 0 });
-    expect(f.refund).not.toHaveBeenCalled();
+    await db.paymentRecord.updateMany({ where: { purchaseId: purchase.id }, data: { status: 'PARTIALLY_REFUNDED', refundedAmountCents: 100 } });
+    await db.sombleClientProfile.delete({ where: { userId } });
     expect(await fulfill(three)).toBeNull();
-    await db.$executeRaw`UPDATE "FinancialRelease" SET "enabledDeployId"='aaaaaaaaaaaaaaaaaaaaaaaa', "sourceSha"='bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', "evidenceHash"=repeat('e',64), "activatedAt"=now(), "activatedBy"='disposable-fixture' WHERE id='rhyze'`;
-    f.refund.mockResolvedValue({ id: 're_test', status: 'succeeded', amount: 3900, currency: 'usd', charge: charge.id });
-    expect(await reconcileIntroPaymentReturns(db, provider)).toMatchObject({ completed: 1 });
-    expect(await reconcileIntroPaymentReturns(db, provider)).toMatchObject({ completed: 0 });
-    expect(f.refund).toHaveBeenCalledOnce();
-    vi.unstubAllEnvs();
+    expect(await checkout(unlimited)).toContain('trial-ineligible');
+    expect(await db.paymentRecord.findFirst({ where: { purchaseId: purchase.id } }))
+      .toMatchObject({ status: 'PARTIALLY_REFUNDED', refundedAmountCents: 100 });
+  });
+  it('queues just one owner review when competing settlement deliveries cannot grant the intro', async () => {
+    expect(await checkout(three)).toContain('example.invalid');
+    await db.sombleClientProfile.create({ data: { userId, sourceStatus: 'active', sourceJoinedAt: new Date(), totalWorkouts: 1, sourceFile: 'test' } });
+    const results = await Promise.all([fulfill(three), fulfill(three)]);
+    expect(results).toEqual([null, null]);
+    const purchase = await db.purchase.findFirstOrThrow({ where: { userId } });
+    expect(f.refund).not.toHaveBeenCalled();
+    await approveReturn(purchase.id);
     expect(await checkout(unlimited)).toContain('trial-ineligible');
   });
 });

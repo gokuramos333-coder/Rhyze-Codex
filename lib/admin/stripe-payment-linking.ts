@@ -58,7 +58,8 @@ export async function linkStripePaymentRecordToMember(
       const fresh = await tx.purchase.findUnique({
         where: { id: existingPurchase.id }, include: { membership: true },
       });
-      if (!fresh || fresh.membership || fresh.refundedAmountCents > 0 || ['REFUNDED', 'PARTIALLY_REFUNDED'].includes(fresh.status)) {
+      if (!fresh || fresh.membership || fresh.refundedAmountCents > 0 || ['REFUNDED', 'PARTIALLY_REFUNDED'].includes(fresh.status) ||
+          await tx.auditLog.findUnique({ where: { id: 'intro-return:' + existingPurchase.id }, select: { id: true } })) {
         return { ok: false as const, reason: 'intro-trial-already-granted' as const };
       }
     }
