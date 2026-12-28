@@ -12,7 +12,9 @@ describe('public membership surfaces', () => {
     const bookingSource = readFileSync('app/book/[slug]/page.tsx', 'utf8');
 
     expect(pricingSource).toContain("kind: { not: 'DROP_IN' }");
-    expect(membershipsSource).toContain('<PricingCards />');
+    expect(membershipsSource).toContain(
+      '<PricingCards introPromo={januaryIntroPromo} />',
+    );
     expect(bookingSource).toContain("'DROP_IN'");
     expect(bookingSource).toContain('Single Class');
   });

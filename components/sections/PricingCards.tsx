@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
@@ -23,7 +24,8 @@ import {
 
 export async function PricingCards({
   membershipsOnly = false,
-}: { membershipsOnly?: boolean } = {}) {
+  introPromo,
+}: { membershipsOnly?: boolean; introPromo?: ReactNode } = {}) {
   const session = await auth();
   const now = new Date();
   const products = await prisma.product.findMany({
@@ -92,6 +94,7 @@ export async function PricingCards({
                 shouldShowRhyze2026PromoCopy(now) &&
                 isRhyze2026PromoEligibleProduct(product);
               const popular = product.name.toLowerCase() === 'ritual';
+              const promo = group.key === 'intros' ? introPromo : null;
               const availabilityMessage = productAvailabilityMessage(
                 product,
                 now,
@@ -182,8 +185,11 @@ export async function PricingCards({
                   {available ? (
                     <Button
                       href={choosePlanHref}
-                      variant={popular ? 'primary' : 'outline'}
-                      className="w-full"
+                      variant={popular || promo ? 'primary' : 'outline'}
+                      className={cn(
+                        'w-full',
+                        promo && 'min-h-11 px-1 text-center text-xs min-[360px]:text-sm sm:px-6',
+                      )}
                     >
                       Choose Plan
                     </Button>
@@ -192,6 +198,7 @@ export async function PricingCards({
                       {availabilityMessage || 'Currently unavailable'}
                     </Button>
                   )}
+                  {promo}
                 </article>
               );
             })}
