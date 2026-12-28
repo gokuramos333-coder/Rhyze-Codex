@@ -298,7 +298,7 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
         )}
       </section>
       <h2 id="available-plans" className="mt-10 scroll-mt-52 font-display text-4xl tracking-wider">AVAILABLE PLANS</h2>
-      <div className="mt-5 grid gap-4 lg:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {orderedProducts.map((product) => {
           const privateAccess = canAccessPrivateMembership(product.slug, searchParams.privatePlan);
           const available = product.isPublic
@@ -322,10 +322,10 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
           <article key={product.id} className={product.slug === selectedPlan ? 'border-2 border-rhyze-orange bg-orange-50 p-6 shadow-lg' : 'bg-white p-6'}>
             <h3 className="font-display text-3xl tracking-wider">{planDisplayName(product)}</h3>
             <p className="mt-2 text-sm text-rhyze-black/55">{removeExpiredRhyze2026PromoCopy(publicMembershipDescription(product.description), now)}</p>
-            <div className={offer ? 'mt-5 grid min-w-0 gap-4' : 'mt-5 flex items-center justify-between gap-4'}>
+            <div className={offer ? 'mt-5 grid min-w-0 gap-4' : 'mt-5 flex flex-wrap items-center justify-between gap-4'}>
               <strong>${(product.priceCents/100).toFixed(2)} <span className="text-xs font-bold text-rhyze-black/50">{cadence.label}</span></strong>
               {available ? (
-                <form action={startCheckoutAction} className={offer ? 'grid min-w-0 gap-3' : 'grid min-w-56 gap-2'}>
+                <form action={startCheckoutAction} className={offer ? 'grid min-w-0 gap-3' : 'grid w-full min-w-0 gap-2 sm:w-56'}>
                   <input type="hidden" name="productId" value={product.id}/>
                   {offer && <JanuaryIntroCredit offer={offer} />}
                   {privateAccess && <input type="hidden" name="privatePlan" value={product.slug} />}
@@ -337,7 +337,7 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
                     </details>
                   ) : codeField}
                   {product.kind === 'INTRO_TRIAL' && <TrialPolicyConsent />}
-                  <button className="bg-rhyze-gradient px-4 py-3 text-xs font-black uppercase tracking-widest">Buy securely</button>
+                  <button className="min-h-11 bg-rhyze-gradient px-4 py-3 text-xs font-black uppercase tracking-widest">Buy securely</button>
                 </form>
               ) : (
                 <button type="button" disabled className="border border-rhyze-orange/40 bg-rhyze-orange/10 px-4 py-3 text-xs font-black uppercase tracking-widest text-rhyze-coral">
