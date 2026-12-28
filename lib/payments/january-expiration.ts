@@ -23,23 +23,28 @@ export async function expireJanuaryCheckouts(paymentIntentId?: string) {
       })
     : null;
   if (paymentIntentId && !intro) return 0;
-  const pending = await prisma.purchase.findMany({
-    where: {
-      status: 'PENDING',
-      stripeCheckoutSessionId: { not: null },
-      discountCents: { in: [3900, 6900] },
-      ...(intro ? { userId: intro.userId } : {}),
-      discountQuote: { path: ['purpose'], equals: 'january-intro-2027-v1' },
-    },
-    select: {
-      id: true,
-      userId: true,
-      discountQuote: true,
-      stripeCheckoutSessionId: true,
-    },
-  });
-  let closed = 0;
-  for (const purchase of pending) {
+  const deadline = Date.now() + 14_000;
+  const limits = { ...providerLimits, timeout: 2500 };
+  const page = (cursor?: string) =>
+    prisma.purchase.findMany({
+      take: 12,
+      orderBy: { id: 'asc' },
+      where: {
+        ...(cursor ? { id: { gt: cursor } } : {}),
+        status: 'PENDING',
+        stripeCheckoutSessionId: { not: null },
+        discountCents: { in: [3900, 6900] },
+        ...(intro ? { userId: intro.userId } : {}),
+        discountQuote: { path: ['purpose'], equals: 'january-intro-2027-v1' },
+      },
+      select: {
+        id: true,
+        userId: true,
+        discountQuote: true,
+        stripeCheckoutSessionId: true,
+      },
+    });
+  async function expireOne(purchase: Awaited<ReturnType<typeof page>>[number]) {
     const quote = purchase.discountQuote;
     const id = purchase.stripeCheckoutSessionId;
     if (
@@ -48,13 +53,9 @@ export async function expireJanuaryCheckouts(paymentIntentId?: string) {
       (intro && quote.introPurchaseId !== intro.id) ||
       !(await invalidIntroSource(prisma, purchase.userId, quote, now))
     )
-      continue;
+      return 0;
     const stripe = getStripe();
-    let session = await stripe.checkout.sessions.retrieve(
-      id,
-      {},
-      providerLimits,
-    );
+    let session = await stripe.checkout.sessions.retrieve(id, {}, limits);
     if (
       session.id !== id ||
       session.client_reference_id !== purchase.id ||
@@ -68,13 +69,13 @@ export async function expireJanuaryCheckouts(paymentIntentId?: string) {
           id,
           {},
           {
-            ...providerLimits,
+            ...limits,
             idempotencyKey: 'intro-expire-' + id,
           },
         ),
       );
-    if (session.id !== id || session.status !== 'expired') continue; // Settling payments require invoice verification.
-    closed += await prisma.$transaction(async (tx) => {
+    if (session.id !== id || session.status !== 'expired') return 0; // Settling payments require invoice verification.
+    return prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "User" WHERE id=${purchase.userId} FOR UPDATE`;
       const count = await tx.purchase.updateMany({
         where: {
@@ -89,5 +90,32 @@ export async function expireJanuaryCheckouts(paymentIntentId?: string) {
       return count.count;
     });
   }
+  let cursor: string | undefined;
+  let closed = 0;
+  let failures = 0;
+  // Paginate on an immutable ID. Successful expirations leave the pending set.
+  // Keep ambiguous payments intact so a retry can verify the same identity.
+  for (;;) {
+    const pending = await page(cursor);
+    for (let i = 0; i < pending.length; i += 3) {
+      if (Date.now() >= deadline)
+        throw Error('January checkout cleanup incomplete. Retry required.');
+      const batch = pending.slice(i, i + 3);
+      const results = await Promise.allSettled(batch.map(expireOne));
+      results.forEach((result, index) => {
+        if (result.status === 'fulfilled') closed += result.value;
+        else {
+          failures++;
+          console.error('January checkout expiry requires review', {
+            purchaseId: batch[index].id,
+          });
+        }
+      });
+    }
+    if (pending.length < 12) break;
+    cursor = pending[pending.length - 1].id;
+  }
+  if (failures)
+    throw Error('January checkout expiration failures: ' + failures);
   return closed;
 }

@@ -4,7 +4,8 @@ import { startIntroCheckout } from '@/lib/payments/two-week-intro-checkout';
 import { isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
 import { parseTrialPolicyConsent } from '@/lib/domain/memberships/trial-policy-consent';
 import { runDiscountCheckout, DiscountCheckoutExpiryError } from '@/lib/domain/discounts/admission';
-import { providerLimits, protectedTierWrite, inProgress } from '@/lib/domain/discounts/tier-checkout';
+import { withFinancialRelease, assertFinancialSubmission } from '@/lib/payments/financial-release';
+import { providerLimits, inProgress } from '@/lib/domain/discounts/tier-checkout';
 import { januaryIntro, januaryOffer, januaryTier } from '@/lib/domain/discounts/january-intro';
 import type Stripe from 'stripe';
 import { campaignCheckout, campaignValueQuote, ensureCampaignCoupon } from '@/lib/domain/discounts/campaign';
@@ -301,10 +302,15 @@ export async function startCheckoutAction(formData: FormData) {
   const stripe = getStripe();
   const origin = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3001';
   const trackingPlan = encodeURIComponent(checkoutPlanValue(product.slug));
+  let authorizeTier = async (): Promise<void> => { throw Error('Tier checkout outside payment window.'); };
+  async function submitTier<T>(work: () => Promise<T>) {
+    await authorizeTier();
+    return work();
+  }
   const buildParams = async (purchaseId: string): Promise<Stripe.Checkout.SessionCreateParams> => {
     const purchase = { id: purchaseId };
     const createCoupon = (params: Stripe.CouponCreateParams, options: Stripe.RequestOptions) => tier
-      ? protectedTierWrite(() => stripe.coupons.create(params, { ...providerLimits, ...options }))
+      ? submitTier(() => stripe.coupons.create(params, { ...providerLimits, ...options }))
       : stripe.coupons.create(params, options);
     const coupon = january ? await createCoupon({
       amount_off: january.quote.discountCents, currency: 'usd', duration: 'once', max_redemptions: 1,
@@ -396,16 +402,25 @@ export async function startCheckoutAction(formData: FormData) {
         if (!price.active || price.currency !== 'usd' || price.unit_amount !== january.quote.priceCents ||
             price.recurring?.interval !== 'month' || price.recurring.interval_count !== 1) throw Error('Monthly price mismatch.');
       }
-      url = await runDiscountCheckout({
+      const execute = () => runDiscountCheckout({
+        beforePayload: tier ? () => authorizeTier() : undefined,
         userId: user.id, productId: product.id, purchaseData, build: buildParams,
         tier, code: referralCodeInput || (offer ? choice + ':' + offer.reference : 'standard-tier:' + product.id + ':' + product.stripePriceId + ':' + product.priceCents),
         januaryOffer: offer ?? undefined,
         create: (params, options) => tier
-          ? protectedTierWrite(() => stripe.checkout.sessions.create(params, { ...options, ...providerLimits }))
+          ? submitTier(() => stripe.checkout.sessions.create(params, { ...options, ...providerLimits }))
           : stripe.checkout.sessions.create(params, options),
         retrieve: id => tier ? stripe.checkout.sessions.retrieve(id, {}, providerLimits) : stripe.checkout.sessions.retrieve(id),
-        expire: id => protectedTierWrite(() => stripe.checkout.sessions.expire(id, {}, { ...providerLimits, idempotencyKey: 'intro-expire-' + id })),
+        expire: id => submitTier(() => stripe.checkout.sessions.expire(id, {}, { ...providerLimits, idempotencyKey: 'intro-expire-' + id })),
       });
+      // Cover new reservations, retries and returning an existing link.
+      url = tier ? await withFinancialRelease(prisma, async (lock, deadline) => {
+        authorizeTier = () => assertFinancialSubmission(lock, deadline);
+        await authorizeTier();
+        const link = await execute();
+        await authorizeTier();
+        return link;
+      }) : await execute();
     } catch (error) {
       if (tier && error instanceof Error && error.message === inProgress) redirect('/member/membership?result=january-pending');
       if (error instanceof DiscountCheckoutExpiryError) redirect('/member/membership?result=campaign-checkout-expiry');

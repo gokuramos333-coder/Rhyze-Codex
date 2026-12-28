@@ -387,6 +387,16 @@ function initialEvidence(purchase: {
   f.retrieve.mockImplementation(async () => session);
   const invoice = {
     id: session.invoice,
+    payments: {
+      data: [
+        {
+          payment: {
+            type: 'payment_intent',
+            payment_intent: 'pi_' + purchase.id,
+          },
+        },
+      ],
+    },
     livemode: false,
     status: 'paid',
     amount_paid: amount,
@@ -615,6 +625,18 @@ it('refuses both coupon and plain checkout writes when the release is closed', a
     expect(await submit(plain)).toContain('checkout-error');
     expect(f.coupon).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
+    expect(
+      await db.purchase.count({ where: { userId, status: 'PENDING' } }),
+    ).toBe(0);
+  } finally {
+    vi.stubEnv('RHYZE_FINANCIAL_DEPLOY_ID', 'a'.repeat(24));
+  }
+  const changed = await formFor(tiers[1]);
+  expect(await submit(changed)).toContain('example.invalid');
+  vi.stubEnv('RHYZE_FINANCIAL_DEPLOY_ID', 'd'.repeat(24));
+  try {
+    expect(await submit(changed)).toContain('checkout-error');
+    expect(f.retrieve).not.toHaveBeenCalled();
   } finally {
     vi.stubEnv('RHYZE_FINANCIAL_DEPLOY_ID', 'a'.repeat(24));
   }
@@ -734,3 +756,129 @@ it.each(['refund', 'cutoff'])(
     ).toBe('FAILED');
   },
 );
+
+it.each(['match', 'disputed', 'other customer', 'amount', 'different intent'])(
+  'handles a charge import before initial invoice - %s',
+  async (issue) => {
+    await activate();
+    await submit(await formFor());
+    const purchase = await db.purchase.findFirstOrThrow({
+      where: { userId, productId: tiers[0].id },
+    });
+    const { session, invoice, receive } = initialEvidence(purchase);
+    const row = await db.paymentRecord.create({
+      data: {
+        kind: 'PRODUCT_PURCHASE',
+        status: issue === 'disputed' ? 'DISPUTED' : 'SUCCEEDED',
+        stripeEventId: 'stripe-sync-charge-' + randomUUID(),
+        stripePaymentIntentId: 'pi_' + purchase.id,
+        stripeCustomerId:
+          issue === 'other customer' ? 'other' : session.customer,
+        amountCents: issue === 'amount' ? 9200 : purchase.amountCents,
+      },
+    });
+    if (issue === 'different intent') invoice.payments.data = [];
+    if (issue !== 'match') {
+      await expect(receive('invoice.paid', invoice)).rejects.toThrow(
+        'reconciliation',
+      );
+      expect(await db.membership.count({ where: { userId } })).toBe(0);
+      expect(
+        await db.paymentRecord.findUnique({ where: { id: row.id } }),
+      ).toEqual(row);
+      return;
+    }
+    await receive('invoice.paid', invoice);
+    await receive('invoice.paid', invoice);
+    expect(
+      await db.paymentRecord.findMany({ where: { userId } }),
+    ).toMatchObject([
+      {
+        id: row.id,
+        stripeInvoiceId: invoice.id,
+        kind: 'MEMBERSHIP_RENEWAL',
+        purchaseId: purchase.id,
+        stripeEventId: row.stripeEventId,
+        stripePaymentIntentId: row.stripePaymentIntentId,
+      },
+    ]);
+    expect(await db.membership.count({ where: { userId } })).toBe(1);
+  },
+);
+
+it.each(['DISPUTED', 'REFUNDED'] as const)(
+  'denies intro credit when sync knows of %s before the webhook',
+  async (status) => {
+    const source = await activate();
+    const intent = 'pi_' + source.id;
+    await db.purchase.update({
+      where: { id: source.id },
+      data: { stripePaymentIntentId: intent },
+    });
+    await submit(await formFor());
+    const purchase = await db.purchase.findFirstOrThrow({
+      where: { userId, productId: tiers[0].id },
+    });
+    const { invoice, receive } = initialEvidence(purchase);
+    await db.paymentRecord.create({
+      data: {
+        kind: 'PRODUCT_PURCHASE',
+        status,
+        stripeEventId: 'stripe-sync-charge-' + randomUUID(),
+        stripePaymentIntentId: intent,
+        amountCents: 3900,
+      },
+    });
+    expect(await januaryIntro(db, userId)).toBeNull();
+    await expect(receive('invoice.paid', invoice)).rejects.toThrow(
+      'reconciliation',
+    );
+    expect(await db.membership.count({ where: { userId } })).toBe(0);
+  },
+);
+
+it('continues cleanup after a failed lookup and retries the ambiguous link', async () => {
+  const { expireJanuaryCheckouts } =
+    await import('@/lib/payments/january-expiration');
+  await activate();
+  await submit(await formFor());
+  const other = await db.purchase.findFirstOrThrow({
+    where: { userId, productId: tiers[0].id },
+  });
+  const second = await db.purchase.create({
+    data: {
+      userId,
+      productId: other.productId,
+      discountCents: 3900,
+      amountCents: 5300,
+      discountQuote: other.discountQuote as object,
+      stripeCheckoutSessionId: 'cs_' + randomUUID(),
+    },
+  });
+  vi.setSystemTime(new Date('2027-02-14T05:00:00Z'));
+  f.retrieve.mockImplementation(async (key) => {
+    const p = await db.purchase.findUniqueOrThrow({
+      where: { stripeCheckoutSessionId: key },
+    });
+    return {
+      id: key,
+      client_reference_id: p.id,
+      metadata: {
+        purchaseId: p.id,
+        introPurchaseId: (p.discountQuote as { introPurchaseId: string })
+          .introPurchaseId,
+      },
+      status: 'open',
+    };
+  });
+  f.retrieve.mockRejectedValueOnce(Error('provider timeout'));
+  await expect(expireJanuaryCheckouts()).rejects.toThrow(
+    'expiration failures: 1',
+  );
+  expect(
+    await db.purchase.count({
+      where: { id: { in: [other.id, second.id] }, status: 'FAILED' },
+    }),
+  ).toBeGreaterThan(0);
+  expect(await expireJanuaryCheckouts()).toBe(1);
+});

@@ -1,4 +1,4 @@
-import { verifyJanuaryInvoice } from './january-settlement';
+import { matchJanuaryReceipt, verifyJanuaryInvoice } from './january-settlement';
 import { fulfillGiftCheckout } from '@/lib/gift-certificates/fulfillment';
 import { dollars, isJanuaryPurchase } from '@/lib/domain/discounts/january-intro';
 import { INTRO_ACCOUNT_PREFIX, isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
@@ -1253,6 +1253,9 @@ export async function processStripeEvent(
     }
     if (nativeVip && entitlement?.apply) {
       await grantVipEventCredit(tx, membership.userId, vipMonthlyBenefitWindowForDate(entitlement.periodStart ?? action.occurredAt));
+    }
+    if (januaryPurchase && isJanuaryPurchase(januaryPurchase.discountQuote)) {
+      await matchJanuaryReceipt(tx, januaryPurchase, membership.id, action);
     }
     await tx.paymentRecord.upsert({
       where: { stripeInvoiceId: action.invoiceId },

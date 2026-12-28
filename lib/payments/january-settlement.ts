@@ -25,6 +25,7 @@ type InvoiceAction = {
   customerId: string | null;
   subscriptionId: string | null;
   purchaseId: string | null;
+  paymentIntentId: string | null;
   billingReason: string;
   invoiceId: string;
   occurredAt: Date;
@@ -92,6 +93,7 @@ export async function verifyJanuaryInvoice(
   const meta =
     invoice.parent?.subscription_details?.metadata ?? invoice.metadata;
   if (
+    !action.paymentIntentId ||
     action.billingReason !== 'subscription_create' ||
     action.purchaseId !== original.id ||
     meta?.userId !== original.userId ||
@@ -163,6 +165,9 @@ export async function verifyJanuaryInvoice(
   const fresh = await tx.purchase.findUniqueOrThrow({
     where: { id: original.id },
   });
+  await tx.$queryRaw`SELECT id FROM "PaymentRecord" WHERE "purchaseId"=${quote.introPurchaseId}
+    OR "stripePaymentIntentId"=(SELECT "stripePaymentIntentId" FROM "Purchase" WHERE id=${quote.introPurchaseId})
+    ORDER BY id FOR UPDATE`;
   const [admission] = await tx.$queryRaw<
     { params: Stripe.Checkout.SessionCreateParams }[]
   >`SELECT params FROM "DiscountCheckoutAdmission"
@@ -187,4 +192,74 @@ export async function verifyJanuaryInvoice(
   )
     reconcile('intro funding or reservation changed');
   return session;
+}
+
+// A delayed invoice can follow the hourly charge import. Reuse its receipt
+// only when the verified invoice and the imported charge identify one payment.
+export async function matchJanuaryReceipt(
+  tx: Prisma.TransactionClient,
+  purchase: Purchase,
+  membershipId: string,
+  action: InvoiceAction & { amountCents: number; currency: string },
+) {
+  const intent = action.paymentIntentId;
+  if (!intent) {
+    if (action.billingReason === 'subscription_create')
+      reconcile('missing payment identity');
+    return;
+  }
+  const rows = await tx.$queryRaw<
+    { id: string }[]
+  >`SELECT id FROM "PaymentRecord"
+    WHERE "stripePaymentIntentId"=${intent} OR "stripeInvoiceId"=${action.invoiceId}
+    ORDER BY id FOR UPDATE`;
+  if (!rows.length) return;
+  if (rows.length !== 1) reconcile('conflicting payment identities');
+  const row = await tx.paymentRecord.findUniqueOrThrow({
+    where: { id: rows[0].id },
+  });
+  if (
+    row.stripePaymentIntentId !== intent ||
+    row.amountCents !== action.amountCents ||
+    row.currency !== action.currency ||
+    row.status !== 'SUCCEEDED' ||
+    row.refundedAmountCents ||
+    !action.customerId ||
+    row.stripeCustomerId !== action.customerId ||
+    (row.userId && row.userId !== purchase.userId) ||
+    row.bookingId ||
+    row.commerceOrderId ||
+    (row.stripeCheckoutSessionId &&
+      row.stripeCheckoutSessionId !== purchase.stripeCheckoutSessionId)
+  )
+    reconcile('conflicting charge');
+  if (
+    row.stripeInvoiceId === action.invoiceId &&
+    row.purchaseId === purchase.id &&
+    row.membershipId === membershipId &&
+    row.stripeSubscriptionId === action.subscriptionId &&
+    row.userId === purchase.userId &&
+    row.kind === 'MEMBERSHIP_RENEWAL'
+  )
+    return;
+  if (
+    row.stripeInvoiceId ||
+    row.purchaseId ||
+    row.membershipId ||
+    row.stripeSubscriptionId ||
+    row.kind !== 'PRODUCT_PURCHASE' ||
+    !row.stripeEventId.startsWith('stripe-sync-charge-')
+  )
+    reconcile('receipt already allocated');
+  await tx.paymentRecord.update({
+    where: { id: row.id },
+    data: {
+      kind: 'MEMBERSHIP_RENEWAL',
+      userId: purchase.userId,
+      purchaseId: purchase.id,
+      membershipId,
+      stripeInvoiceId: action.invoiceId,
+      stripeSubscriptionId: action.subscriptionId,
+    },
+  });
 }

@@ -4,7 +4,7 @@ import {
   assertFinancialSubmission,
   withFinancialRelease,
 } from '@/lib/payments/financial-release';
-import { isJanuaryPurchase } from './january-intro';
+import { introFundingConflict, isJanuaryPurchase } from './january-intro';
 
 export const providerLimits = { timeout: 10000, maxNetworkRetries: 0 };
 export const inProgress = 'A discounted checkout is already in progress.';
@@ -129,6 +129,7 @@ export async function invalidIntroSource(
     account.id !== 'two-week-intro:' + source.id ||
     account.validUntil?.toISOString() !== quote.validUntil ||
     at < account.validFrom ||
-    at >= account.validUntil
+    at >= account.validUntil ||
+    (await introFundingConflict(tx, userId, source))
   );
 }

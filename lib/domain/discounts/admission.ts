@@ -6,6 +6,7 @@ import { isJanuaryCheckout, isJanuaryPurchase, recheckJanuaryOffer, type January
 export type DiscountCheckoutInput = {
  januaryOffer?: JanuaryOffer;
  tier?: boolean;
+ beforePayload?: () => Promise<void>;
  expire?: (id:string)=>Promise<{id:string;status?:string|null}>;
  userId:string; productId:string; code:string; purchaseData:Prisma.PurchaseUncheckedCreateInput;
  build:(purchaseId:string)=>Promise<Stripe.Checkout.SessionCreateParams>;
@@ -92,11 +93,13 @@ export async function runDiscountCheckout(input:DiscountCheckoutInput):Promise<s
  const params = await prisma.$transaction(async tx => {
   const [current] = await tx.$queryRaw<Admission[]>`SELECT * FROM "DiscountCheckoutAdmission" WHERE "userId"=${input.userId} FOR UPDATE`;
   if (!current || current.purchaseId !== admission.purchaseId || conflict(current)) throw Error('Checkout changed.');
-  if (current.params) return current.params;
+  if (current.params) {
+   if (offer) await recheckJanuaryOffer(tx, input.userId, offer);
+   return current.params;
+  }
   const purchase = await tx.purchase.findUniqueOrThrow({where:{id:current.purchaseId}});
   const built = await input.build(current.purchaseId);
   if (applyingCredit && offer) {
-   await recheckJanuaryOffer(tx, input.userId, offer);
    // Stripe requires a minimum 30-minute session. The coupon itself has a
    // separate hard redemption date at the end of the intro.
    const now = Math.floor(Date.now()/1000);
@@ -116,6 +119,8 @@ export async function runDiscountCheckout(input:DiscountCheckoutInput):Promise<s
    built.expires_at = campaignCheckout(campaign, product).expiresAt;
   }
   if (input.tier && !built.expires_at) built.expires_at=Math.floor(Date.now()/1000)+3600;
+  if (offer) await recheckJanuaryOffer(tx, input.userId, offer);
+  await input.beforePayload?.();
   // Persist the exact wire payload BEFORE session creation, including expiry.
   const serialized = JSON.stringify(built);
   await tx.$executeRaw`UPDATE "DiscountCheckoutAdmission" SET "params"=${serialized}::jsonb WHERE "userId"=${input.userId}`;
@@ -125,7 +130,6 @@ export async function runDiscountCheckout(input:DiscountCheckoutInput):Promise<s
   throw error;
  });
  let checkout;
- if (offer) await recheckJanuaryOffer(prisma, input.userId, offer);
  try {
   checkout = await input.create(params, {idempotencyKey:`checkout-${admission.purchaseId}`});
  } catch (error) {

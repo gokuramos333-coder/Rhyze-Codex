@@ -1,4 +1,4 @@
-import type { Prisma, Product } from '@prisma/client';
+import type { Prisma, Product, Purchase } from '@prisma/client';
 import { isProductAvailable } from '@/lib/catalog/product-availability';
 import {
   INTRO_ACCOUNT_PREFIX,
@@ -22,6 +22,52 @@ export function januaryTier(product: Product) {
     product.billingInterval === 'MONTHLY' &&
     ['LIMITED_MEMBERSHIP', 'MONTHLY_UNLIMITED', 'VIP'].includes(product.kind) &&
     ['elevate', 'ritual', 'vip-access-pass'].includes(product.slug)
+  );
+}
+
+// A charge import can record a reversal before the purchase webhook arrives.
+// Inspect both possible links, including an import with no purchase ID yet.
+export async function introFundingConflict(
+  db: Db,
+  userId: string,
+  source: Pick<Purchase, 'id' | 'stripePaymentIntentId' | 'amountCents'>,
+) {
+  const rows = await db.paymentRecord.findMany({
+    where: {
+      OR: [
+        { purchaseId: source.id },
+        ...(source.stripePaymentIntentId
+          ? [{ stripePaymentIntentId: source.stripePaymentIntentId }]
+          : []),
+      ],
+    },
+    select: {
+      userId: true,
+      purchaseId: true,
+      amountCents: true,
+      currency: true,
+      status: true,
+      refundedAmountCents: true,
+      stripePaymentIntentId: true,
+      bookingId: true,
+      commerceOrderId: true,
+      membershipId: true,
+    },
+  });
+  return rows.some(
+    (r) =>
+      r.status !== 'SUCCEEDED' ||
+      r.refundedAmountCents !== 0 ||
+      r.amountCents !== source.amountCents ||
+      r.currency !== 'usd' ||
+      r.bookingId ||
+      r.commerceOrderId ||
+      r.membershipId ||
+      (r.userId && r.userId !== userId) ||
+      (r.purchaseId && r.purchaseId !== source.id) ||
+      (source.stripePaymentIntentId &&
+        r.stripePaymentIntentId &&
+        r.stripePaymentIntentId !== source.stripePaymentIntentId),
   );
 }
 
@@ -50,7 +96,12 @@ export async function januaryIntro(db: Db, userId: string, now = new Date()) {
       validFrom: true,
       validUntil: true,
       sourcePurchase: {
-        select: { id: true, productId: true, amountCents: true },
+        select: {
+          id: true,
+          productId: true,
+          amountCents: true,
+          stripePaymentIntentId: true,
+        },
       },
     },
   });
@@ -59,7 +110,8 @@ export async function januaryIntro(db: Db, userId: string, now = new Date()) {
     !source ||
     !account.validUntil ||
     account.id !== INTRO_ACCOUNT_PREFIX + source.id ||
-    source.amountCents !== introPrices.get(source.productId)
+    source.amountCents !== introPrices.get(source.productId) ||
+    (await introFundingConflict(db, userId, source))
   )
     return null;
   const window = introWindow(account.validFrom);
