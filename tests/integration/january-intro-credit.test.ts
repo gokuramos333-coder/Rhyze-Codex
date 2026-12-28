@@ -101,6 +101,8 @@ beforeAll(async () => {
           slug,
           priceCents,
           name: slug,
+          includedCredits: slug === 'elevate' ? 5 : slug === 'ritual' ? 9 : null,
+          isUnlimited: slug === 'vip-access-pass',
           description: 'Fixture',
           eligibleCategoryIds: [],
           billingInterval: 'MONTHLY',
@@ -882,3 +884,83 @@ it('continues cleanup after a failed lookup and retries the ambiguous link', asy
   ).toBeGreaterThan(0);
   expect(await expireJanuaryCheckouts()).toBe(1);
 });
+
+it.each(['same intent', 'new intent', 'sync before paid', 'conflicting owner'])(
+  'retains the verified payment on renewal retry - %s',
+  async (scenario) => {
+    await activate();
+    await submit(await formFor());
+    const purchase = await db.purchase.findFirstOrThrow({
+      where: { userId, productId: tiers[0].id },
+    });
+    const { invoice, receive } = initialEvidence(purchase);
+    await receive('invoice.paid', invoice);
+    const start = Date.UTC(2027, 2, 3, 12) / 1000,
+      end = Date.UTC(2027, 3, 3, 12) / 1000;
+    vi.setSystemTime((start + 5) * 1000);
+    const intent = 'pi_retry_' + purchase.id;
+    const payment = (id: string) => ({
+      data: [{ payment: { type: 'payment_intent', payment_intent: id } }],
+    });
+    const renewal = {
+      ...invoice,
+      id: 'in_retry_' + purchase.id,
+      amount_due: 9200,
+      amount_paid: 0,
+      total: 9200,
+      total_discount_amounts: [],
+      status: 'open',
+      payments: payment(intent),
+      billing_reason: 'subscription_cycle',
+      status_transitions: { paid_at: null },
+      lines: { data: [{ period: { start, end } }] },
+    };
+    await receive('invoice.payment_failed', renewal);
+    const where = { stripeInvoiceId: renewal.id };
+    const failed = await db.paymentRecord.findUniqueOrThrow({ where });
+    expect(failed.status).toBe('FAILED');
+    if (scenario === 'sync before paid')
+      await db.paymentRecord.update({ where, data: { status: 'SUCCEEDED' } });
+    if (scenario === 'conflicting owner')
+      await db.paymentRecord.update({
+        where,
+        data: { stripeCustomerId: 'other' },
+      });
+    vi.setSystemTime((start + 10) * 1000);
+    const finalIntent = scenario === 'new intent' ? intent + '_new' : intent;
+    const paid = {
+      ...renewal,
+      amount_paid: 9200,
+      status: 'paid',
+      status_transitions: { paid_at: start + 10 },
+      payments: payment(finalIntent),
+    };
+    if (scenario === 'conflicting owner') {
+      await expect(receive('invoice.paid', paid)).rejects.toThrow(
+        'reconciliation',
+      );
+      expect((await db.paymentRecord.findUniqueOrThrow({ where })).status).toBe(
+        'FAILED',
+      );
+      return;
+    }
+    await receive('invoice.paid', paid);
+    await receive('invoice.paid', paid);
+    expect(await db.paymentRecord.findUniqueOrThrow({ where })).toMatchObject({
+      id: failed.id,
+      purchaseId: purchase.id,
+      status: 'SUCCEEDED',
+      stripePaymentIntentId: finalIntent,
+    });
+    expect(
+      await db.creditLedgerEntry.count({
+        where: { sourceStripeInvoiceId: renewal.id, type: 'GRANT' },
+      }),
+    ).toBe(1);
+    expect(await db.paymentRecord.count({ where: { userId } })).toBe(2);
+    expect(await db.membership.findFirst({ where: { userId } })).toMatchObject({
+      status: 'ACTIVE',
+      currentPeriodEnd: new Date(end * 1000),
+    });
+  },
+);

@@ -219,10 +219,8 @@ export async function matchJanuaryReceipt(
     where: { id: rows[0].id },
   });
   if (
-    row.stripePaymentIntentId !== intent ||
     row.amountCents !== action.amountCents ||
     row.currency !== action.currency ||
-    row.status !== 'SUCCEEDED' ||
     row.refundedAmountCents ||
     !action.customerId ||
     row.stripeCustomerId !== action.customerId ||
@@ -233,15 +231,36 @@ export async function matchJanuaryReceipt(
       row.stripeCheckoutSessionId !== purchase.stripeCheckoutSessionId)
   )
     reconcile('conflicting charge');
-  if (
+  const sameInvoice =
     row.stripeInvoiceId === action.invoiceId &&
-    row.purchaseId === purchase.id &&
     row.membershipId === membershipId &&
     row.stripeSubscriptionId === action.subscriptionId &&
     row.userId === purchase.userId &&
-    row.kind === 'MEMBERSHIP_RENEWAL'
-  )
+    row.kind === 'MEMBERSHIP_RENEWAL';
+  // A failure notice records the invoice before its purchase is linked.
+  // Stripe may retry it with another intent. Sync may already have marked
+  // the same intent successful. Never move a paid intent to a different charge.
+  if (
+    sameInvoice &&
+    action.billingReason === 'subscription_cycle' &&
+    (!row.purchaseId || row.purchaseId === purchase.id) &&
+    (row.status === 'FAILED' ||
+      (row.status === 'SUCCEEDED' && row.stripePaymentIntentId === intent))
+  ) {
+    if (!row.purchaseId || row.stripePaymentIntentId !== intent) {
+      await tx.paymentRecord.update({
+        where: { id: row.id },
+        data: {
+          purchaseId: purchase.id,
+          stripePaymentIntentId: intent,
+        },
+      });
+    }
     return;
+  }
+  if (row.stripePaymentIntentId !== intent || row.status !== 'SUCCEEDED')
+    reconcile('conflicting payment state');
+  if (sameInvoice && row.purchaseId === purchase.id) return;
   if (
     row.stripeInvoiceId ||
     row.purchaseId ||
