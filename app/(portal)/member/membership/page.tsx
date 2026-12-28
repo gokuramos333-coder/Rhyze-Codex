@@ -7,6 +7,8 @@ import { currentCreditProduct } from '@/lib/domain/credits/current-credit-produc
 import { prisma } from '@/lib/db/prisma';
 import { isNewIntro } from '@/lib/domain/bookings/two-week-intro';
 import { startCheckoutAction, startSombleRecoveryAction } from './actions';
+import { januaryIntro, januaryOffer } from '@/lib/domain/discounts/january-intro';
+import { JanuaryIntroCredit } from './JanuaryIntroCredit';
 import { eligibleRecovery, recoveryForUser } from '@/lib/domain/memberships/somble-billing-recovery';
 import { SombleRecoveryPanel } from '@/components/memberships/SombleRecoveryPanel';
 import {
@@ -43,6 +45,8 @@ import {
 } from '@/lib/domain/memberships/rhyze-2026-promo';
 
 const resultMessages: Record<string, string> = {
+  'january-review': 'Review your current plan and intro credit before continuing. Select one option. The intro credit cannot be combined with a referral or promo code.',
+  'january-pending': 'A membership checkout is already open. Resume the original plan or contact the studio before trying a different checkout.',
   'recovery-required': 'Please use the founding-member recovery setup below to reconnect your existing membership.',
   'recovery-unavailable': 'This recovery link is not available for your signed-in account. Sign in to the account that received the invitation, or contact the studio.',
   'recovery-review': 'Secure recovery checkout could not continue. If your previous unpaid checkout expired, confirm the replacement option below. Otherwise, contact the studio before attempting another payment; we will verify the billing state.',
@@ -87,7 +91,7 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
         select: { membership: { select: { id: true } } },
       })
     : null;
-  const [products, memberships, credits, firstTrialBooking] = await Promise.all([
+  const [products, memberships, credits, firstTrialBooking, january] = await Promise.all([
     prisma.product.findMany({
       where: {
         isActive: true,
@@ -145,6 +149,7 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
       select: { occurrence: { select: { startAt: true } } },
       orderBy: { occurrence: { startAt: 'asc' } },
     }),
+    januaryIntro(prisma, user.id, now),
   ]);
   const expiry = await legacyTrialExpiry(prisma, user.id, now, memberships, credits);
   const confirmedTrial = checkoutTrial?.membership && !expiry.memberships.has(checkoutTrial.membership.id);
@@ -301,27 +306,36 @@ export default async function MemberMembershipPage(props: { searchParams: Promis
             : privateAccess && isProductActiveInWindow(product, now);
           const availabilityMessage = productAvailabilityMessage(product, now);
           const cadence = productCheckoutCadence(product);
+          const offer = available ? januaryOffer(january, product) : null;
+          const codeField = (!isNewIntro(product.id) && (isReferralEligibleProduct(product.kind) || product.kind === 'CLASS_PACK')) && (
+            <label className="grid min-w-0 gap-1 text-[10px] font-black uppercase tracking-widest text-rhyze-black/55">
+              Instructor referral code or promo code <span className="normal-case tracking-normal">{membershipPromoCodeInputHelp(now)} Single-class referrals include a $5 instructor commission.</span>
+              <span className="normal-case tracking-normal">Sale codes: one use per customer per sale. New checkouts must be authorized before closing. Complete Checkout by 30 minutes after the sale closes or your original session expiry if earlier (at most 24 hours). Requests processed too late can fail; deadlines do not extend. Settlement and payment confirmations may arrive later.</span>
+              <input
+                name="referralCode"
+                autoComplete="off"
+                className="min-h-11 min-w-0 border border-rhyze-orange/35 bg-orange-50 px-3 text-sm font-normal uppercase tracking-normal text-rhyze-black"
+              />
+            </label>
+          );
           return (
           <article key={product.id} className={product.slug === selectedPlan ? 'border-2 border-rhyze-orange bg-orange-50 p-6 shadow-lg' : 'bg-white p-6'}>
             <h3 className="font-display text-3xl tracking-wider">{planDisplayName(product)}</h3>
             <p className="mt-2 text-sm text-rhyze-black/55">{removeExpiredRhyze2026PromoCopy(publicMembershipDescription(product.description), now)}</p>
-            <div className="mt-5 flex items-center justify-between gap-4">
+            <div className={offer ? 'mt-5 grid min-w-0 gap-4' : 'mt-5 flex items-center justify-between gap-4'}>
               <strong>${(product.priceCents/100).toFixed(2)} <span className="text-xs font-bold text-rhyze-black/50">{cadence.label}</span></strong>
               {available ? (
-                <form action={startCheckoutAction} className="grid min-w-56 gap-2">
+                <form action={startCheckoutAction} className={offer ? 'grid min-w-0 gap-3' : 'grid min-w-56 gap-2'}>
                   <input type="hidden" name="productId" value={product.id}/>
+                  {offer && <JanuaryIntroCredit offer={offer} />}
                   {privateAccess && <input type="hidden" name="privatePlan" value={product.slug} />}
-                  {(!isNewIntro(product.id) && (isReferralEligibleProduct(product.kind) || product.kind === 'CLASS_PACK')) && (
-                    <label className="grid gap-1 text-[10px] font-black uppercase tracking-widest text-rhyze-black/55">
-                      Instructor referral code or promo code <span className="normal-case tracking-normal">{membershipPromoCodeInputHelp(now)} Single-class referrals include a $5 instructor commission.</span>
-                      <span className="normal-case tracking-normal">Sale codes: one use per customer per sale. New checkouts must be authorized before closing. Complete Checkout by 30 minutes after the sale closes or your original session expiry if earlier (at most 24 hours). Requests processed too late can fail; deadlines do not extend. Settlement and payment confirmations may arrive later.</span>
-                      <input
-                        name="referralCode"
-                        autoComplete="off"
-                        className="min-h-11 border border-rhyze-orange/35 bg-orange-50 px-3 text-sm font-normal uppercase tracking-normal text-rhyze-black"
-                      />
-                    </label>
-                  )}
+                  {offer && codeField ? (
+                    <details className="min-w-0 text-sm">
+                      <summary className="cursor-pointer py-2 font-bold">Use a code with standard checkout</summary>
+                      <p className="mb-2">Codes cannot be combined with your intro credit.</p>
+                      {codeField}
+                    </details>
+                  ) : codeField}
                   {product.kind === 'INTRO_TRIAL' && <TrialPolicyConsent />}
                   <button className="bg-rhyze-gradient px-4 py-3 text-xs font-black uppercase tracking-widest">Buy securely</button>
                 </form>

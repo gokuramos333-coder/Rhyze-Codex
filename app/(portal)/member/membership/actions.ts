@@ -4,6 +4,7 @@ import { startIntroCheckout } from '@/lib/payments/two-week-intro-checkout';
 import { isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
 import { parseTrialPolicyConsent } from '@/lib/domain/memberships/trial-policy-consent';
 import { runDiscountCheckout, DiscountCheckoutExpiryError } from '@/lib/domain/discounts/admission';
+import { januaryIntro, januaryOffer, januaryTier } from '@/lib/domain/discounts/january-intro';
 import type Stripe from 'stripe';
 import { campaignCheckout, campaignValueQuote, ensureCampaignCoupon } from '@/lib/domain/discounts/campaign';
 import { reconcileVipRenewalBookings } from '@/lib/domain/bookings/vip-renewal-continuity';
@@ -220,6 +221,16 @@ export async function startCheckoutAction(formData: FormData) {
   if (twoWeekIntro && referralCodeInput) redirect('/member/membership?result=referral-ineligible');
   if (!stripeIsConfigured() || (product.billingInterval !== 'ONE_TIME' && !product.stripePriceId)) redirect('/member/membership?result=stripe');
 
+  const offer = januaryTier(product) ? januaryOffer(await januaryIntro(prisma, user.id), product) : null;
+  const choice = formData.get('januaryChoice');
+  if (offer || formData.has('januaryOffer') || formData.has('januaryChoice')) {
+    if (!offer || formData.get('januaryOffer') !== offer.reference || formData.getAll('januaryChoice').length !== 1 ||
+        (choice !== 'accept' && choice !== 'standard') || (choice === 'accept' && referralCodeInput)) {
+      redirect('/member/membership?result=january-review');
+    }
+  }
+  const january = choice === 'accept' ? offer : null;
+
   if (referralCodeInput && await discountCodeIsAmbiguous(referralCodeInput)) redirect('/member/membership?result=referral-invalid');
   const referralEligible = isReferralEligibleProduct(product.kind);
   const campaign = referralCodeInput && !usesRhyze2026Promo
@@ -271,13 +282,14 @@ export async function startCheckoutAction(formData: FormData) {
         create: { referredUserId: user.id, referralCodeId: referral.id },
       })
     : null;
-  const discountCents = campaignQuote ? campaignQuote.discountCents : usesRhyze2026Promo
+  const discountCents = january ? january.quote.discountCents : campaignQuote ? campaignQuote.discountCents : usesRhyze2026Promo
     ? rhyze2026PromoDiscountCents(product)
     : referral && referralEligible
       ? referralDiscountCents(product.priceCents)
       : 0;
   const purchaseData = {
       ...trialPolicyConsent,
+      ...(january ? { policyAcceptedAt: new Date(), policyAcceptance: january.policy, discountQuote: january.quote } : {}),
       userId: user.id,
       productId: product.id,
       amountCents: product.priceCents - discountCents,
@@ -289,7 +301,11 @@ export async function startCheckoutAction(formData: FormData) {
   const trackingPlan = encodeURIComponent(checkoutPlanValue(product.slug));
   const buildParams = async (purchaseId: string): Promise<Stripe.Checkout.SessionCreateParams> => {
     const purchase = { id: purchaseId };
-    const coupon = campaign ? await ensureCampaignCoupon(stripe, campaign) : usesRhyze2026Promo
+    const coupon = january ? await stripe.coupons.create({
+      amount_off: january.quote.discountCents, currency: 'usd', duration: 'once', max_redemptions: 1,
+      redeem_by: Math.floor(Date.parse(january.quote.validUntil) / 1000),
+      name: 'Rhyze January intro credit', metadata: { purchaseId, introPurchaseId: january.quote.introPurchaseId },
+    }, { idempotencyKey: 'january-intro-' + purchaseId }) : campaign ? await ensureCampaignCoupon(stripe, campaign) : usesRhyze2026Promo
       ? await stripe.coupons.create(
           {
             percent_off: RHYZE_2026_PROMO_PERCENT_OFF,
@@ -314,6 +330,7 @@ export async function startCheckoutAction(formData: FormData) {
     }
     return {
       ...(campaignQuote ? { expires_at: campaignQuote.expiresAt } : {}),
+      ...(january ? { custom_text: { submit: { message: january.policy.terms } } } : {}),
       mode: product.billingInterval === 'ONE_TIME' ? 'payment' as const : 'subscription' as const,
       ...buildCheckoutWalletParameters(),
       ...buildCheckoutCustomerParameters({
@@ -341,6 +358,7 @@ export async function startCheckoutAction(formData: FormData) {
         productId: product.id,
         userId: user.id,
         referralCodeId: attribution?.referralCodeId || '',
+        ...(january ? { introPurchaseId: january.quote.introPurchaseId, termsVersion: january.policy.version } : {}),
         ...(campaign ? { discountCampaignId: campaign.id, discountCampaignCode: campaign.code } : {}),
         ...attributionMetadata(customer),
         customerName: user.name || '',
@@ -365,11 +383,23 @@ export async function startCheckoutAction(formData: FormData) {
       .catch(() => ({ result: 'checkout-error' as const }));
     redirect('url' in outcome ? outcome.url : '/member/membership?result=' + outcome.result);
   }
-  if (discountCents > 0 || campaign) {
+  if (discountCents > 0 || campaign || offer) {
     let url: string;
     try {
-      url = await runDiscountCheckout({ userId: user.id, productId: product.id, code: referralCodeInput, purchaseData, build: buildParams, create: (params, options) => stripe.checkout.sessions.create(params, options), retrieve: id => stripe.checkout.sessions.retrieve(id) });
+      if (january) {
+        const price = await stripe.prices.retrieve(january.quote.stripePriceId);
+        if (!price.active || price.currency !== 'usd' || price.unit_amount !== january.quote.priceCents ||
+            price.recurring?.interval !== 'month' || price.recurring.interval_count !== 1) throw Error('Monthly price mismatch.');
+      }
+      url = await runDiscountCheckout({
+        userId: user.id, productId: product.id, purchaseData, build: buildParams,
+        code: referralCodeInput || (offer ? choice + ':' + offer.reference : ''),
+        januaryOffer: offer ?? undefined,
+        create: (params, options) => stripe.checkout.sessions.create(params, options),
+        retrieve: id => stripe.checkout.sessions.retrieve(id),
+      });
     } catch (error) {
+      if (offer && error instanceof Error && error.message === 'A discounted checkout is already in progress.') redirect('/member/membership?result=january-pending');
       if (error instanceof DiscountCheckoutExpiryError) redirect('/member/membership?result=campaign-checkout-expiry');
       redirect('/member/membership?result=checkout-error');
     }

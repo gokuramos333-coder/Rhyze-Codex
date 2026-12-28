@@ -1,4 +1,5 @@
 import { fulfillGiftCheckout } from '@/lib/gift-certificates/fulfillment';
+import { dollars, isJanuaryPurchase } from '@/lib/domain/discounts/january-intro';
 import { INTRO_ACCOUNT_PREFIX, isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
 import { isTwoWeekIntroEligible, introClientAccounts } from '@/lib/domain/bookings/intro-entitlement';
 import { recordIntroWithoutAccess } from '@/lib/payments/intro-payment-return';
@@ -709,7 +710,8 @@ async function fulfillProductPurchase(
     await recordIntroWithoutAccess(tx, purchase, legacySaleClosed ? 'flyer_sales_closed' : 'intro_ineligible');
     return;
   }
-  if (purchase.discountCents > 0 && !purchase.discountCampaignId) {
+  const january = isJanuaryPurchase(purchase.discountQuote) ? purchase.discountQuote : null;
+  if (purchase.discountCents > 0 && !purchase.discountCampaignId && !january) {
     const attribution = await tx.referralAttribution.findUnique({
       where: { referredUserId: purchase.userId },
       include: { referralCode: true },
@@ -758,7 +760,7 @@ async function fulfillProductPurchase(
       billingSchedule:
         purchase.product.billingInterval === 'ONE_TIME'
           ? 'One-time purchase'
-          : 'Recurring membership',
+          : january ? dollars(january.discountCents) + ' intro credit applied. Renews at ' + dollars(january.priceCents) + '/month with a 3-month minimum, then monthly until canceled.' : 'Recurring membership',
       billingUrl: '/member/billing',
       receiptUrl: classTicket ? `/member/class-checkout?occurrence=${encodeURIComponent(classTicket.occurrenceId)}` : '/member/billing',
     },
@@ -788,7 +790,7 @@ async function fulfillProductPurchase(
     payload: {
       memberName: purchase.user.name || 'Member',
       memberEmail: purchase.user.email,
-      itemName: purchasedItemName,
+      itemName: january ? purchasedItemName + ' with a ' + dollars(january.discountCents) + ' intro credit and a 3-month commitment' : purchasedItemName,
       amount: purchase.amountCents,
       adminUrl: '/admin/payments',
     },

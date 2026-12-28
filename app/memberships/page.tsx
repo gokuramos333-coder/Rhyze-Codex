@@ -2,10 +2,11 @@ export const metadata = { alternates: { canonical: '/memberships' } };
 import Link from 'next/link';
 import { PricingCards } from '@/components/sections/PricingCards';
 import { stripeIsConfigured } from '@/lib/payments/stripe';
+import { JANUARY_END } from '@/lib/domain/discounts/january-intro';
 
 export const dynamic = 'force-dynamic';
 
-const januaryIntroPromo = (
+const januaryIntroBanner = (
   <p className="-mx-3 -mb-3 mt-4 border-t-2 border-rhyze-coral bg-rhyze-black p-3 text-pretty text-sm leading-relaxed text-rhyze-cream sm:-mx-6 sm:-mb-6 sm:mt-6 sm:px-6 sm:py-5 lg:text-base">
     <strong className="mb-1 block text-balance leading-snug min-[360px]:text-base lg:text-lg">
       <span className="block text-rhyze-gold lg:inline">January Only:</span>{' '}
@@ -21,6 +22,7 @@ const januaryIntroPromo = (
 );
 
 export default function MembershipsPage() {
+  const januaryIntroPromo = Date.now() < JANUARY_END ? januaryIntroBanner : null;
   return (
     <main className="min-h-screen bg-rhyze-black px-6 py-24 text-rhyze-cream">
       <div className="mx-auto max-w-7xl">
