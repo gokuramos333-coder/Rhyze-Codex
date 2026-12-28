@@ -1,3 +1,4 @@
+import { expireJanuaryCheckouts } from '@/lib/payments/january-expiration';
 import {extraGiftAdjustmentTypes} from '@/lib/gift-certificates/adjustments';
 import { reconcileGiftAdjustment } from '@/lib/gift-certificates/fulfillment';
 import { adjustmentIntent, readEventCaptureProof } from '@/lib/payments/event-capture-evidence';
@@ -122,6 +123,13 @@ export async function POST(request: Request) {
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
     );
+    if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
+      const intent = adjustmentIntent(event);
+      if (intent) {
+        phase = 'intro-checkout-expiration';
+        await expireJanuaryCheckouts(intent);
+      }
+    }
     phase = 'vip-renewal-reservations';
     await reconcileVipRenewalStripeEvent(prisma, hydratedEvent);
     if (account && eventNeedsReceipt(event)) {

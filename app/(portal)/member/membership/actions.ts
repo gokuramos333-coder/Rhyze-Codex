@@ -4,6 +4,7 @@ import { startIntroCheckout } from '@/lib/payments/two-week-intro-checkout';
 import { isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
 import { parseTrialPolicyConsent } from '@/lib/domain/memberships/trial-policy-consent';
 import { runDiscountCheckout, DiscountCheckoutExpiryError } from '@/lib/domain/discounts/admission';
+import { providerLimits, protectedTierWrite, inProgress } from '@/lib/domain/discounts/tier-checkout';
 import { januaryIntro, januaryOffer, januaryTier } from '@/lib/domain/discounts/january-intro';
 import type Stripe from 'stripe';
 import { campaignCheckout, campaignValueQuote, ensureCampaignCoupon } from '@/lib/domain/discounts/campaign';
@@ -221,7 +222,8 @@ export async function startCheckoutAction(formData: FormData) {
   if (twoWeekIntro && referralCodeInput) redirect('/member/membership?result=referral-ineligible');
   if (!stripeIsConfigured() || (product.billingInterval !== 'ONE_TIME' && !product.stripePriceId)) redirect('/member/membership?result=stripe');
 
-  const offer = januaryTier(product) ? januaryOffer(await januaryIntro(prisma, user.id), product) : null;
+  const tier = januaryTier(product);
+  const offer = tier ? januaryOffer(await januaryIntro(prisma, user.id), product) : null;
   const choice = formData.get('januaryChoice');
   if (offer || formData.has('januaryOffer') || formData.has('januaryChoice')) {
     if (!offer || formData.get('januaryOffer') !== offer.reference || formData.getAll('januaryChoice').length !== 1 ||
@@ -301,12 +303,15 @@ export async function startCheckoutAction(formData: FormData) {
   const trackingPlan = encodeURIComponent(checkoutPlanValue(product.slug));
   const buildParams = async (purchaseId: string): Promise<Stripe.Checkout.SessionCreateParams> => {
     const purchase = { id: purchaseId };
-    const coupon = january ? await stripe.coupons.create({
+    const createCoupon = (params: Stripe.CouponCreateParams, options: Stripe.RequestOptions) => tier
+      ? protectedTierWrite(() => stripe.coupons.create(params, { ...providerLimits, ...options }))
+      : stripe.coupons.create(params, options);
+    const coupon = january ? await createCoupon({
       amount_off: january.quote.discountCents, currency: 'usd', duration: 'once', max_redemptions: 1,
       redeem_by: Math.floor(Date.parse(january.quote.validUntil) / 1000),
       name: 'Rhyze January intro credit', metadata: { purchaseId, introPurchaseId: january.quote.introPurchaseId },
-    }, { idempotencyKey: 'january-intro-' + purchaseId }) : campaign ? await ensureCampaignCoupon(stripe, campaign) : usesRhyze2026Promo
-      ? await stripe.coupons.create(
+    }, { idempotencyKey: 'january-intro-' + purchaseId }) : campaign ? await ensureCampaignCoupon(stripe, campaign, tier ? createCoupon : undefined) : usesRhyze2026Promo
+      ? await createCoupon(
           {
             percent_off: RHYZE_2026_PROMO_PERCENT_OFF,
             duration: 'repeating',
@@ -316,7 +321,7 @@ export async function startCheckoutAction(formData: FormData) {
           { idempotencyKey: `rhyze2026-coupon-${purchase.id}` },
         )
       : discountCents
-        ? await stripe.coupons.create(
+        ? await createCoupon(
             { amount_off: discountCents, currency: 'usd', duration: 'once', name: 'Rhyze referral welcome discount' },
             { idempotencyKey: `referral-coupon-${purchase.id}` },
           )
@@ -383,7 +388,7 @@ export async function startCheckoutAction(formData: FormData) {
       .catch(() => ({ result: 'checkout-error' as const }));
     redirect('url' in outcome ? outcome.url : '/member/membership?result=' + outcome.result);
   }
-  if (discountCents > 0 || campaign || offer) {
+  if (discountCents > 0 || campaign || tier) {
     let url: string;
     try {
       if (january) {
@@ -393,13 +398,16 @@ export async function startCheckoutAction(formData: FormData) {
       }
       url = await runDiscountCheckout({
         userId: user.id, productId: product.id, purchaseData, build: buildParams,
-        code: referralCodeInput || (offer ? choice + ':' + offer.reference : ''),
+        tier, code: referralCodeInput || (offer ? choice + ':' + offer.reference : 'standard-tier:' + product.id + ':' + product.stripePriceId + ':' + product.priceCents),
         januaryOffer: offer ?? undefined,
-        create: (params, options) => stripe.checkout.sessions.create(params, options),
-        retrieve: id => stripe.checkout.sessions.retrieve(id),
+        create: (params, options) => tier
+          ? protectedTierWrite(() => stripe.checkout.sessions.create(params, { ...options, ...providerLimits }))
+          : stripe.checkout.sessions.create(params, options),
+        retrieve: id => tier ? stripe.checkout.sessions.retrieve(id, {}, providerLimits) : stripe.checkout.sessions.retrieve(id),
+        expire: id => protectedTierWrite(() => stripe.checkout.sessions.expire(id, {}, { ...providerLimits, idempotencyKey: 'intro-expire-' + id })),
       });
     } catch (error) {
-      if (offer && error instanceof Error && error.message === 'A discounted checkout is already in progress.') redirect('/member/membership?result=january-pending');
+      if (tier && error instanceof Error && error.message === inProgress) redirect('/member/membership?result=january-pending');
       if (error instanceof DiscountCheckoutExpiryError) redirect('/member/membership?result=campaign-checkout-expiry');
       redirect('/member/membership?result=checkout-error');
     }

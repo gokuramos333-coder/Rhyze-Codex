@@ -28,6 +28,7 @@ vi.mock('@/lib/auth/session', () => ({
 vi.mock('@/lib/db/prisma', () => ({
   prisma: {
     product: { findFirst: mocks.productFindFirst },
+    creditAccount: { findFirst: vi.fn().mockResolvedValue(null) },
     user: { findUnique: mocks.userFindUnique },
     waiverVersion: { findFirst: mocks.waiverFindFirst },
     waiverAcceptance: { findUnique: mocks.waiverAcceptanceFindUnique },
@@ -40,6 +41,21 @@ vi.mock('@/lib/db/prisma', () => ({
       update: mocks.purchaseUpdate,
     },
   },
+}));
+
+// This suite verifies the actual session builder and return destinations.
+// Reservation, release closure and idempotency use real Postgres in the
+// January integration suite.
+vi.mock('@/lib/domain/discounts/admission', () => ({
+  DiscountCheckoutExpiryError: class extends Error {},
+  runDiscountCheckout: async (input: import('@/lib/domain/discounts/admission').DiscountCheckoutInput) => {
+    const { id } = await mocks.purchaseCreate({ data: input.purchaseData });
+    return (await input.create(await input.build(id), { idempotencyKey: 'checkout-' + id })).url;
+  },
+}));
+vi.mock('@/lib/payments/financial-release', () => ({
+  withFinancialRelease: (_db: unknown, run: (tx: unknown, deadline: number) => Promise<unknown>) => run({}, Date.now()+60000),
+  assertFinancialSubmission: vi.fn(),
 }));
 
 vi.mock('@/lib/payments/stripe', () => ({

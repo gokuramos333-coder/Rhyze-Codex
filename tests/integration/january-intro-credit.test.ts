@@ -29,6 +29,7 @@ const f = vi.hoisted(() => ({
   retrieve: vi.fn(),
   price: vi.fn(),
   mail: vi.fn(),
+  expire: vi.fn(),
 }));
 vi.mock('@/lib/auth/session', () => ({ requireArea: f.auth }));
 vi.mock('next/navigation', () => ({
@@ -43,7 +44,9 @@ vi.mock('@/lib/payments/stripe', () => ({
   getStripe: () => ({
     prices: { retrieve: f.price },
     coupons: { create: f.coupon },
-    checkout: { sessions: { create: f.create, retrieve: f.retrieve } },
+    checkout: {
+      sessions: { create: f.create, retrieve: f.retrieve, expire: f.expire },
+    },
   }),
 }));
 vi.mock('@/lib/db/prisma', () => ({
@@ -85,6 +88,8 @@ const now = new Date('2027-02-03T12:00:00Z');
 let userId: string;
 beforeAll(async () => {
   await assertDiscountDatabaseIdentity(db, declaration);
+  vi.stubEnv('RHYZE_FINANCIAL_DEPLOY_ID', 'a'.repeat(24));
+  vi.stubEnv('RHYZE_FINANCIAL_SOURCE_SHA', 'b'.repeat(40));
   for (const [slug, priceCents] of [
     ['elevate', 9200],
     ['ritual', 16800],
@@ -116,7 +121,10 @@ beforeAll(async () => {
     },
   });
 });
-afterAll(() => db.$disconnect());
+afterAll(() => {
+  vi.unstubAllEnvs();
+  return db.$disconnect();
+});
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(now);
@@ -139,6 +147,7 @@ beforeEach(async () => {
     unit_amount: tiers.find((t) => t.stripePriceId === id)?.priceCents,
     recurring: { interval: 'month', interval_count: 1 },
   }));
+  f.expire.mockImplementation(async (id) => ({ id, status: 'expired' }));
   f.coupon.mockResolvedValue({ id: 'coupon_test' });
   f.create.mockImplementation(async (params) => ({
     id: 'cs_' + params.metadata.purchaseId,
@@ -227,7 +236,10 @@ it.each([
         max_redemptions: 1,
         redeem_by: Date.parse('2027-02-14T05:00:00Z') / 1000,
       }),
-      { idempotencyKey: 'january-intro-' + purchase.id },
+      expect.objectContaining({
+        idempotencyKey: 'january-intro-' + purchase.id,
+        maxNetworkRetries: 0,
+      }),
     );
     expect(f.create.mock.calls[0][0]).toMatchObject({
       mode: 'subscription',
@@ -339,12 +351,77 @@ it('serializes simultaneous choices, returns the original checkout, and accepts 
   expect(blocked).toBeGreaterThanOrEqual(0);
   expect(results[1 - blocked]).toContain('https://example.invalid/');
   expect(f.create).toHaveBeenCalledTimes(1);
-  f.retrieve.mockResolvedValueOnce({ status: 'expired' });
+  f.retrieve.mockImplementationOnce(async (id) => ({ id, status: 'expired' }));
   expect(await submit(forms[blocked])).toContain('https://example.invalid/');
   expect(
     await db.purchase.count({ where: { userId, status: 'PENDING' } }),
   ).toBe(1);
 });
+
+function initialEvidence(purchase: {
+  id: string;
+  stripeCheckoutSessionId: string | null;
+  amountCents: number;
+  discountCents: number;
+}) {
+  const start = +now / 1000;
+  const amount = purchase.amountCents;
+  const metadata = f.create.mock.calls[0][0].metadata;
+  const session = {
+    id: purchase.stripeCheckoutSessionId,
+    client_reference_id: purchase.id,
+    status: 'complete',
+    livemode: false,
+    mode: 'subscription',
+    payment_status: 'paid',
+    amount_total: amount,
+    amount_subtotal: 9200,
+    total_details: { amount_discount: purchase.discountCents },
+    discounts: [{ coupon: 'coupon_test' }],
+    customer: 'cus_' + userId,
+    subscription: 'sub_' + purchase.id,
+    invoice: 'in_' + purchase.id,
+    currency: 'usd',
+    metadata,
+  };
+  f.retrieve.mockImplementation(async () => session);
+  const invoice = {
+    id: session.invoice,
+    livemode: false,
+    status: 'paid',
+    amount_paid: amount,
+    amount_due: amount,
+    total: amount,
+    subtotal: 9200,
+    total_discount_amounts: [{ amount: purchase.discountCents }],
+    customer: session.customer,
+    subscription: session.subscription,
+    currency: 'usd',
+    billing_reason: 'subscription_create',
+    metadata,
+    status_transitions: { paid_at: start },
+    lines: {
+      data: [
+        {
+          period: { start, end: Date.UTC(2027, 2, 3, 12) / 1000 },
+          quantity: 1,
+          pricing: { price_details: { price: tiers[0].stripePriceId } },
+        },
+      ],
+    },
+  };
+  const receive = (type: string, object: unknown) =>
+    db.$transaction((tx) =>
+      processStripeEvent(tx, {
+        id: 'evt_' + randomUUID(),
+        type,
+        livemode: false,
+        created: Math.floor(Date.now() / 1000),
+        data: { object },
+      } as unknown as Stripe.Event),
+    );
+  return { session, invoice, receive };
+}
 
 it('settles one membership, retains consent, and never pays a referral for an intro credit', async () => {
   await activate(unlimited);
@@ -365,29 +442,12 @@ it('settles one membership, retains consent, and never pays a referral for an in
   const purchase = await db.purchase.findFirstOrThrow({
     where: { userId, productId: tiers[0].id },
   });
-  for (const type of [
-    'checkout.session.completed',
-    'checkout.session.async_payment_succeeded',
-  ]) {
-    const event = {
-      id: 'evt_' + randomUUID(),
-      type,
-      livemode: false,
-      created: Math.floor(Date.now() / 1000),
-      data: {
-        object: {
-          id: purchase.stripeCheckoutSessionId,
-          mode: 'subscription',
-          payment_status: 'paid',
-          amount_total: 2300,
-          subscription: 'sub_' + purchase.id,
-          currency: 'usd',
-          metadata: { purchaseId: purchase.id },
-        },
-      },
-    } as unknown as Stripe.Event;
-    await db.$transaction((tx) => processStripeEvent(tx, event));
-  }
+  const { session, invoice, receive } = initialEvidence(purchase);
+  await receive('checkout.session.completed', session);
+  expect(await db.membership.count({ where: { userId } })).toBe(0);
+  await receive('invoice.paid', invoice);
+  await receive('checkout.session.async_payment_succeeded', session);
+  await receive('invoice.paid', invoice);
   expect(await db.membership.count({ where: { userId } })).toBe(1);
   expect(
     await db.referralCommission.count({ where: { purchaseId: purchase.id } }),
@@ -402,6 +462,7 @@ it('settles one membership, retains consent, and never pays a referral for an in
       .payload.itemName,
   ).toContain('$69 intro credit');
   for (const [month, amount] of [2300, 9200, 9200].entries()) {
+    if (!month) continue;
     const start = Date.UTC(2027, month + 1, 3, 12) / 1000;
     const end = Date.UTC(2027, month + 2, 3, 12) / 1000;
     const event = {
@@ -414,6 +475,7 @@ it('settles one membership, retains consent, and never pays a referral for an in
           id: 'in_' + randomUUID(),
           status: 'paid',
           amount_paid: amount,
+          customer: session.customer,
           currency: 'usd',
           subscription: 'sub_' + purchase.id,
           status_transitions: { paid_at: start },
@@ -470,3 +532,205 @@ it('does not extend the coupon or reopen a stale form at the Eastern midnight cu
   expect(await submit(form)).toContain('january-review');
   expect(f.create).toHaveBeenCalledTimes(1);
 });
+
+function regular() {
+  const form = new FormData();
+  form.set('productId', tiers[0].id);
+  return form;
+}
+
+it('retains older full-price sessions until provider-confirmed expiry', async () => {
+  const source = await activate();
+  const older = await db.purchase.create({
+    data: {
+      userId,
+      productId: tiers[1].id,
+      amountCents: 16800,
+      stripeCheckoutSessionId: 'cs_old_' + userId,
+    },
+  });
+  const form = await formFor();
+  expect(await submit(form)).toContain('january-pending');
+  expect(f.create).not.toHaveBeenCalled();
+  f.retrieve.mockResolvedValueOnce({
+    id: older.stripeCheckoutSessionId,
+    status: 'expired',
+    client_reference_id: older.id,
+  });
+  expect(await submit(form)).toContain('example.invalid');
+  expect(
+    (await db.purchase.findUniqueOrThrow({ where: { id: source.id } })).status,
+  ).toBe('PAID');
+});
+
+it('serializes standard before activation and discount after activation', async () => {
+  await activate();
+  vi.setSystemTime(new Date('2027-01-30T18:00:00Z'));
+  expect(await submit(regular())).toContain('example.invalid');
+  vi.setSystemTime(now);
+  expect(await submit(await formFor())).toContain('january-pending');
+  expect(f.create).toHaveBeenCalledTimes(1);
+});
+
+it.each(['refunded', 'expired'])(
+  'requires verified Stripe expiry before replacing a %s offer',
+  async (state) => {
+    const source = await activate();
+    await submit(await formFor());
+    if (state === 'expired') vi.setSystemTime(new Date('2027-02-14T05:01:00Z'));
+    else
+      await db.purchase.update({
+        where: { id: source.id },
+        data: { status: 'REFUNDED', refundedAmountCents: 3900 },
+      });
+    f.expire.mockRejectedValueOnce(Error('indeterminate'));
+    expect(await submit(regular())).toContain('checkout-error');
+    expect(f.create).toHaveBeenCalledTimes(1);
+    expect(await submit(regular())).toContain('example.invalid');
+    expect(f.expire).toHaveBeenCalledTimes(2);
+    expect(f.create).toHaveBeenCalledTimes(2);
+    expect(
+      await db.purchase.count({ where: { userId, status: 'PENDING' } }),
+    ).toBe(1);
+  },
+);
+
+it('releases provably unissued reservations after a failed coupon request', async () => {
+  await activate();
+  f.coupon.mockRejectedValueOnce(Error('coupon failed'));
+  expect(await submit(await formFor())).toContain('checkout-error');
+  expect(
+    await db.purchase.count({ where: { userId, status: 'PENDING' } }),
+  ).toBe(0);
+  expect(await submit(await formFor(tiers[1]))).toContain('example.invalid');
+});
+
+it('refuses both coupon and plain checkout writes when the release is closed', async () => {
+  await activate();
+  vi.stubEnv('RHYZE_FINANCIAL_DEPLOY_ID', 'd'.repeat(24));
+  try {
+    expect(await submit(await formFor())).toContain('checkout-error');
+    const plain = await formFor();
+    plain.set('januaryChoice', 'standard');
+    expect(await submit(plain)).toContain('checkout-error');
+    expect(f.coupon).not.toHaveBeenCalled();
+    expect(f.create).not.toHaveBeenCalled();
+  } finally {
+    vi.stubEnv('RHYZE_FINANCIAL_DEPLOY_ID', 'a'.repeat(24));
+  }
+});
+
+it('accepts invoice first, including timely settlement delivered after the intro ends', async () => {
+  await activate();
+  await submit(await formFor());
+  const purchase = await db.purchase.findFirstOrThrow({
+    where: { userId, productId: tiers[0].id },
+  });
+  const { session, invoice, receive } = initialEvidence(purchase);
+  vi.setSystemTime(new Date('2027-02-15T05:00:00Z'));
+  await receive('invoice.paid', invoice);
+  await receive('checkout.session.completed', session);
+  expect(await db.membership.count({ where: { userId } })).toBe(1);
+  expect(await db.paymentRecord.count({ where: { userId } })).toBe(1);
+  await expect(
+    receive('invoice.paid', {
+      ...invoice,
+      id: 'in_next',
+      billing_reason: 'subscription_cycle',
+    }),
+  ).rejects.toThrow('repeated intro');
+});
+
+it.each([
+  'late',
+  'source refunded',
+  'total',
+  'missing discount',
+  'customer',
+  'session',
+  'tier',
+  'subscription',
+  'currency',
+  'coupon',
+])('holds an inconsistent %s for review with no entitlement', async (issue) => {
+  const source = await activate();
+  await submit(await formFor());
+  const purchase = await db.purchase.findFirstOrThrow({
+    where: { userId, productId: tiers[0].id },
+  });
+  const { session, invoice, receive } = initialEvidence(purchase);
+  if (issue === 'late')
+    invoice.status_transitions.paid_at =
+      Date.parse('2027-02-14T05:00:00Z') / 1000;
+  if (issue === 'source refunded')
+    await db.purchase.update({
+      where: { id: source.id },
+      data: { status: 'REFUNDED', refundedAmountCents: 3900 },
+    });
+  if (issue === 'total') invoice.amount_paid = 9200;
+  if (issue === 'missing discount') invoice.total_discount_amounts = [];
+  if (issue === 'customer') session.customer = 'other';
+  if (issue === 'session') session.id = 'other';
+  if (issue === 'tier')
+    invoice.lines.data[0].pricing.price_details.price = 'other';
+  if (issue === 'subscription') session.subscription = 'other';
+  if (issue === 'currency') invoice.currency = 'eur';
+  if (issue === 'coupon') session.discounts[0].coupon = 'other';
+  await receive('checkout.session.completed', session);
+  await expect(receive('invoice.paid', invoice)).rejects.toThrow(
+    'reconciliation',
+  );
+  expect(await db.membership.count({ where: { userId } })).toBe(0);
+  expect(
+    await db.purchase.findUnique({ where: { id: purchase.id } }),
+  ).toMatchObject({ amountCents: 5300, status: 'PENDING' });
+  expect(f.mail).not.toHaveBeenCalled();
+});
+
+it.each(['refund', 'cutoff'])(
+  'closes an open session on %s without another visit and is idempotent',
+  async (reason) => {
+    const { expireJanuaryCheckouts } =
+      await import('@/lib/payments/january-expiration');
+    const source = await activate();
+    await submit(await formFor());
+    const purchase = await db.purchase.findFirstOrThrow({
+      where: { userId, productId: tiers[0].id },
+    });
+    const id = purchase.stripeCheckoutSessionId!;
+    const intent = 'pi_' + source.id;
+    await db.purchase.update({
+      where: { id: source.id },
+      data: { stripePaymentIntentId: intent },
+    });
+    f.retrieve.mockImplementation(async (key) => {
+      const p = await db.purchase.findUniqueOrThrow({
+        where: { stripeCheckoutSessionId: key },
+      });
+      return {
+        id: key,
+        client_reference_id: p.id,
+        metadata: {
+          purchaseId: p.id,
+          introPurchaseId: (p.discountQuote as { introPurchaseId: string })
+            .introPurchaseId,
+        },
+        status: 'open',
+      };
+    });
+    expect(await expireJanuaryCheckouts(intent)).toBe(0);
+    if (reason === 'refund')
+      await db.purchase.update({
+        where: { id: source.id },
+        data: { status: 'REFUNDED', refundedAmountCents: 3900 },
+      });
+    else vi.setSystemTime(new Date('2027-02-14T05:00:00Z'));
+    await expireJanuaryCheckouts(reason === 'refund' ? intent : undefined);
+    expect(f.expire.mock.calls.filter(([key]) => key === id)).toHaveLength(1);
+    expect(await expireJanuaryCheckouts(intent)).toBe(0);
+    expect(
+      (await db.purchase.findUniqueOrThrow({ where: { id: purchase.id } }))
+        .status,
+    ).toBe('FAILED');
+  },
+);

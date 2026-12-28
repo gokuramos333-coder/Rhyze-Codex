@@ -154,7 +154,7 @@ export type JanuaryOffer = NonNullable<ReturnType<typeof januaryOffer>>;
 
 export function isJanuaryPurchase(
   quote: unknown,
-): quote is { purpose: string; priceCents: number; discountCents: number } {
+): quote is JanuaryOffer['quote'] {
   return (
     !!quote &&
     typeof quote === 'object' &&
@@ -163,7 +163,21 @@ export function isJanuaryPurchase(
     'priceCents' in quote &&
     typeof quote.priceCents === 'number' &&
     'discountCents' in quote &&
-    typeof quote.discountCents === 'number'
+    typeof quote.discountCents === 'number' &&
+    'introPurchaseId' in quote &&
+    typeof quote.introPurchaseId === 'string' &&
+    'validUntil' in quote &&
+    typeof quote.validUntil === 'string' &&
+    'stripePriceId' in quote &&
+    typeof quote.stripePriceId === 'string' &&
+    'amountCents' in quote &&
+    typeof quote.amountCents === 'number' &&
+    'productId' in quote &&
+    typeof quote.productId === 'string' &&
+    'duration' in quote &&
+    quote.duration === 'once' &&
+    'currency' in quote &&
+    quote.currency === 'usd'
   );
 }
 

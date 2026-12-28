@@ -1,9 +1,12 @@
 import type { Prisma } from '@prisma/client';
 import type Stripe from 'stripe';
 import { campaignCheckout, campaignQuoteSnapshot } from './campaign';
+import { checkPreviousTier, invalidIntroSource, releaseUnissuedTier } from './tier-checkout';
 import { isJanuaryCheckout, isJanuaryPurchase, recheckJanuaryOffer, type JanuaryOffer } from './january-intro';
 export type DiscountCheckoutInput = {
  januaryOffer?: JanuaryOffer;
+ tier?: boolean;
+ expire?: (id:string)=>Promise<{id:string;status?:string|null}>;
  userId:string; productId:string; code:string; purchaseData:Prisma.PurchaseUncheckedCreateInput;
  build:(purchaseId:string)=>Promise<Stripe.Checkout.SessionCreateParams>;
  create:(params:Stripe.Checkout.SessionCreateParams, options:{idempotencyKey:string})=>Promise<{id:string;url:string|null;status?:string|null}>;
@@ -30,10 +33,11 @@ export async function runDiscountCheckout(input:DiscountCheckoutInput):Promise<s
     await tx.$executeRaw`DELETE FROM "DiscountCheckoutAdmission" WHERE "userId"=${input.userId} AND "purchaseId"=${existing.purchaseId}`;
    } else {
    // A switched plan can proceed only once Stripe confirms the old session expired.
-   if (conflict(existing) && !(existing.sessionId && isJanuaryCheckout(existing.code))) throw Error('A discounted checkout is already in progress.');
+   if (conflict(existing) && !(existing.sessionId && (input.tier || existing.code.startsWith('standard-tier:') || isJanuaryCheckout(existing.code)))) throw Error('A discounted checkout is already in progress.');
    return existing;
    }
   }
+  if (input.tier) await checkPreviousTier(tx, input.userId, input.retrieve);
   const campaignId = input.purchaseData.discountCampaignId;
   let quote: ReturnType<typeof campaignQuoteSnapshot> | undefined;
   if (campaignId) {
@@ -46,7 +50,7 @@ export async function runDiscountCheckout(input:DiscountCheckoutInput):Promise<s
    if (input.purchaseData.amountCents !== quote.amountCents || input.purchaseData.discountCents !== quote.discountCents) throw Error('Discount price changed before admission; retry checkout.');
    const used = await tx.$queryRaw<{purchaseId:string}[]>`SELECT "purchaseId" FROM "CampaignRedemption" WHERE "userId"=${input.userId} AND "campaignId"=${campaignId}`;
    if (used.length || await tx.purchase.findFirst({where:{userId:input.userId,discountCents:{gt:0},status:'PENDING'}})) throw Error('Discount already used or checkout already in progress.');
-  } else if (offer && (applyingCredit || !input.purchaseData.discountCents)) {
+  } else if (applyingCredit || (input.tier && !input.purchaseData.discountCents)) {
    if (await tx.purchase.findFirst({where:{userId:input.userId,discountCents:{gt:0},status:'PENDING'}})) throw Error('A discounted checkout is already in progress.');
   } else if (await tx.discountRedemption.findFirst({where:{userId:input.userId}}) || await tx.purchase.findFirst({where:{userId:input.userId,discountCents:{gt:0},status:{in:['PAID','PARTIALLY_REFUNDED','PENDING']}}})) throw Error('Discount already used or checkout already in progress.');
   const purchase = await tx.purchase.create({data:{...input.purchaseData,...(quote ? {amountCents:quote.amountCents,discountCents:quote.discountCents,discountQuote:quote} : {})}});
@@ -54,9 +58,18 @@ export async function runDiscountCheckout(input:DiscountCheckoutInput):Promise<s
   if (applyingCredit && offer) await tx.auditLog.create({data:{actorId:input.userId,action:'DISCOUNT_QUOTED',entityType:'Purchase',entityId:purchase.id,after:offer.quote}});
   const [created] = await tx.$queryRaw<Admission[]>`INSERT INTO "DiscountCheckoutAdmission" ("userId","purchaseId","productId","code","createdAt") VALUES (${input.userId},${purchase.id},${input.productId},${input.code},clock_timestamp() AT TIME ZONE 'UTC') RETURNING *`;
   return created;
- });
+ }, {timeout: 30000});
  if (admission.sessionId) {
-  const session = await input.retrieve(admission.sessionId);
+  let session = await input.retrieve(admission.sessionId);
+  if (session.id !== admission.sessionId) throw Error('Unexpected session identity.');
+  if (session.status === 'open' && input.tier && input.expire && isJanuaryCheckout(admission.code)) {
+    const previous = await prisma.purchase.findUniqueOrThrow({where:{id:admission.purchaseId}});
+    if (await invalidIntroSource(prisma,input.userId,previous.discountQuote,new Date())) {
+      const expired = await input.expire(admission.sessionId);
+      if (expired.id !== admission.sessionId || expired.status !== 'expired') throw Error('Checkout needs reconciliation.');
+      session = {...expired,url:null};
+    }
+  }
   if (session.status === 'open' && session.url) {
    if (conflict(admission)) throw Error('A discounted checkout is already in progress.');
    if (offer) await recheckJanuaryOffer(prisma, input.userId, offer);
@@ -102,11 +115,15 @@ export async function runDiscountCheckout(input:DiscountCheckoutInput):Promise<s
    if (purchase.amountCents!==quote.amountCents || purchase.discountCents!==quote.discountCents) throw Error('Discount price changed; reconciliation required.');
    built.expires_at = campaignCheckout(campaign, product).expiresAt;
   }
+  if (input.tier && !built.expires_at) built.expires_at=Math.floor(Date.now()/1000)+3600;
   // Persist the exact wire payload BEFORE session creation, including expiry.
   const serialized = JSON.stringify(built);
   await tx.$executeRaw`UPDATE "DiscountCheckoutAdmission" SET "params"=${serialized}::jsonb WHERE "userId"=${input.userId}`;
   return JSON.parse(serialized) as Stripe.Checkout.SessionCreateParams;
- }, { timeout: 20000 });
+ }, { timeout: 30000 }).catch(async error => {
+  if (input.tier) await releaseUnissuedTier(input.userId, admission.purchaseId);
+  throw error;
+ });
  let checkout;
  if (offer) await recheckJanuaryOffer(prisma, input.userId, offer);
  try {
@@ -123,5 +140,9 @@ export async function runDiscountCheckout(input:DiscountCheckoutInput):Promise<s
   await tx.purchase.update({where:{id:admission.purchaseId},data:{stripeCheckoutSessionId:checkout.id}});
   await tx.$executeRaw`UPDATE "DiscountCheckoutAdmission" SET "sessionId"=${checkout.id}, "url"=${checkout.url} WHERE "userId"=${input.userId} AND "purchaseId"=${admission.purchaseId}`;
  });
+ if (applyingCredit && offer && input.expire && await invalidIntroSource(prisma,input.userId,offer.quote,new Date())) {
+  await input.expire(checkout.id);
+  throw Error('Intro changed during checkout.');
+ }
  return checkout.url;
 }

@@ -1,3 +1,4 @@
+import { verifyJanuaryInvoice } from './january-settlement';
 import { fulfillGiftCheckout } from '@/lib/gift-certificates/fulfillment';
 import { dollars, isJanuaryPurchase } from '@/lib/domain/discounts/january-intro';
 import { INTRO_ACCOUNT_PREFIX, isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
@@ -423,12 +424,15 @@ async function fulfillProductPurchase(
     ReturnType<typeof deriveStripeEventAction>,
     { type: 'CHECKOUT_PAID' }
   >,
+  matchedInvoice = false,
 ) {
   if (!action.purchaseId) return;
   let prior = await tx.purchase.findUnique({
     where: { id: action.purchaseId },
     include: { product: true, membership: true },
   });
+  // A January checkout alone is insufficient evidence of the first payment.
+  if (isJanuaryPurchase(prior?.discountQuote) && !matchedInvoice) return;
   const introPurchase = prior && (isNewIntro(prior.productId) || isSevenDayFlyer(prior.product));
   // Owner approval acquires financial ownership before the entitlement and receipt rows.
   if (introPurchase && action.paymentIntentId) await financialLock(tx, null, action.paymentIntentId);
@@ -1096,11 +1100,26 @@ export async function processStripeEvent(
       where: { stripeSubscriptionId: action.subscriptionId },
       include: { user: true, purchase: true, product: true },
     });
+    const unlinked = !membership && action.purchaseId ? await tx.purchase.findUnique({
+      where: { id: action.purchaseId }, include: { product: true },
+    }) : null;
+    const januaryPurchase = membership?.purchase ?? unlinked;
+    if (januaryPurchase && isJanuaryPurchase(januaryPurchase.discountQuote)) {
+      const purchase = januaryPurchase;
+      const session = await verifyJanuaryInvoice(tx, purchase, event.data.object as Stripe.Invoice, action, membership);
+      if (session) {
+        await fulfillProductPurchase(tx,event,{
+          type:'CHECKOUT_PAID',purchaseId:purchase.id,commerceOrderId:null,
+          sessionId:session.id,subscriptionId:action.subscriptionId,customerId:action.customerId,
+          customerName:null,customerEmail:null,paymentIntentId:null,amountCents:session.amount_total,
+          currency:session.currency,occurredAt:action.occurredAt,
+        },true);
+        membership = await tx.membership.findUniqueOrThrow({where:{stripeSubscriptionId:action.subscriptionId},
+          include:{user:true,purchase:true,product:true}});
+      }
+    }
     if (!membership && action.purchaseId) {
-      const purchase = await tx.purchase.findUnique({
-        where: { id: action.purchaseId },
-        include: { product: true },
-      });
+      const purchase = unlinked;
       if (purchase && purchase.product.billingInterval !== 'ONE_TIME') {
         if (purchase.product.kind === 'VIP') {
           await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${purchase.id} FOR UPDATE`;

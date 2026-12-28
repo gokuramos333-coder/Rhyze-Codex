@@ -89,7 +89,7 @@ export function campaignDurationLabel(terms: DurationTerms) {
   const {duration,durationMonths}=campaignDuration(terms);
   return duration==='once' ? 'First payment only' : duration==='forever' ? 'Lifetime while subscribed' : `First ${durationMonths} months`;
 }
-export async function ensureCampaignCoupon(stripe: Stripe, campaign: Pick<CampaignTerms, 'id' | 'percentOff' | 'amountOffCents' | 'duration' | 'durationMonths'>) {
+export async function ensureCampaignCoupon(stripe: Stripe, campaign: Pick<CampaignTerms, 'id' | 'percentOff' | 'amountOffCents' | 'duration' | 'durationMonths'>, create?: (params: Stripe.CouponCreateParams, options: Stripe.RequestOptions) => Promise<Stripe.Coupon>) {
   const value=campaignDiscountValue(campaign);
   quoteDiscountValue(2147483648,value,'ONE_TIME');
   const {duration,durationMonths}=campaignDuration(campaign);
@@ -105,5 +105,5 @@ export async function ensureCampaignCoupon(stripe: Stripe, campaign: Pick<Campai
     if ((error as { code?: string }).code !== 'resource_missing') throw error;
   }
   const label=duration==='once'?'first payment':duration==='forever'?'while subscribed':`${durationMonths} months`;
-  return stripe.coupons.create({ id, ...(fixed ? {amount_off:value.amountOffCents,currency:'usd'} : {percent_off:value.percentOff}), duration, ...(durationMonths ? {duration_in_months:durationMonths} : {}), name: `Rhyze ${campaignValueLabel(campaign)} ${label}` }, { idempotencyKey: id });
+  return (create ?? stripe.coupons.create.bind(stripe.coupons))({ id, ...(fixed ? {amount_off:value.amountOffCents,currency:'usd'} : {percent_off:value.percentOff}), duration, ...(durationMonths ? {duration_in_months:durationMonths} : {}), name: `Rhyze ${campaignValueLabel(campaign)} ${label}` }, { idempotencyKey: id });
 }
