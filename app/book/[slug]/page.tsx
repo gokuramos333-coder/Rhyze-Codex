@@ -1,5 +1,3 @@
-import { applySingleClassCreditWindows } from '@/lib/domain/credits/single-class-credit';
-import { singleClassValidityCopy } from '@/lib/catalog/membership-copy';
 import { giftCreditAllowsOccurrence } from '@/lib/domain/credits/gift-credit';
 import { bookableCreditStart, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
 import { paidEventDisplayCounts } from '@/lib/domain/bookings/paid-event-display';
@@ -23,7 +21,6 @@ import {
   complimentaryStandardAccessCanBook,
   instructorStandardClassAccess,
   creditAccountCanBook,
-  creditKindAllowsOccurrence,
   standardSingleClassCreditCanBook,
 } from '@/lib/domain/bookings/booking-rules';
 import { instructors } from '@/lib/instructors';
@@ -79,7 +76,7 @@ export default async function BookingPage(
   if (!cls) notFound();
   const session = await auth();
   const now = new Date();
-  const [occurrence, bookingProducts, currentUser, accounts] = await Promise.all([
+  const [occurrence, bookingProducts, currentUser, creditAccounts] = await Promise.all([
     prisma.classOccurrence.findFirst({
       where: {
         template: { slug: params.slug },
@@ -90,7 +87,7 @@ export default async function BookingPage(
       },
       orderBy: { startAt: 'asc' },
       include: {
-        template: { select: { slug: true, isEvent: true, durationMinutes: true, name: true, imageUrl: true } },
+        template: { select: { isEvent: true, durationMinutes: true, name: true, imageUrl: true } },
         instructor: { include: { instructorProfile: true } },
         series: { select: { recurrenceRule: true } },
         _count: {
@@ -144,7 +141,6 @@ export default async function BookingPage(
         })
       : Promise.resolve([]),
   ]);
-  const creditAccounts = applySingleClassCreditWindows(accounts, now);
   const expiry = currentUser ? await legacyTrialExpiry(prisma, currentUser.id, now, currentUser.memberships, creditAccounts, occurrence?.startAt ?? now) : null;
   const activeMembership = currentUser?.memberships.find(m => !expiry?.memberships.has(m.id) &&
     ['ACTIVE', 'TRIALING'].includes(m.status) && (!m.currentPeriodEnd || m.currentPeriodEnd > now));
@@ -161,9 +157,6 @@ export default async function BookingPage(
           isEvent: occurrence.template.isEvent,
           durationMinutes: occurrenceDurationMinutes(occurrence),
         });
-        if (!creditKindAllowsOccurrence({ ...occurrence.template, label: account.label, isUnlimited: account.isUnlimited,
-          sourceProductKind: productKind, className: occurrence.template.name, instructorName: occurrence.instructor?.name,
-          now, occurrenceStartsAt: occurrence.startAt, validFrom: account.validFrom, validUntil: account.validUntil })) return false;
         return giftCreditAllowsOccurrence(account, now, occurrence.startAt, occurrence.template) && introAccountAllows(account, occurrence.startAt, occurrence.template.isEvent) && currentUser?.status === 'ACTIVE' && productAllowsOccurrence &&
           creditAccountCanBook({ membershipStatus: account.sourcePurchase?.membership?.status ?? null }) &&
           vipCreditAccountCanBook({ account, memberships: currentUser.memberships, now, occurrenceStartsAt: occurrence.startAt }) &&
@@ -538,7 +531,7 @@ export default async function BookingPage(
                   <p className="mt-1 text-sm text-rhyze-cream/60">
                     {occurrenceTicketDestination
                       ? 'One ticket for this class and date only.'
-                      : singleClassValidityCopy}
+                      : 'Purchase one credit for this class, valid for 1 month.'}
                   </p>
                 </div>
                 <span className="font-display text-3xl text-rhyze-gold">

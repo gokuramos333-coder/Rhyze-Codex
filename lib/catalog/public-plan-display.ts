@@ -14,11 +14,9 @@ export function groupPublicPlans<
 >(products: T[]) {
   const intros: T[] = [];
   const memberships: T[] = [];
-  const singleClasses: T[] = [];
   const packs: T[] = [];
   for (const product of products) {
     if (Object.hasOwn(introNames, product.id)) intros.push(product);
-    else if (product.kind === 'DROP_IN') singleClasses.push(product);
     else if (
       product.billingInterval !== 'ONE_TIME' &&
       product.kind !== 'CLASS_PACK'
@@ -36,7 +34,6 @@ export function groupPublicPlans<
         : 'Monthly memberships',
       products: memberships,
     },
-    { key: 'single', title: 'Pay per class', products: singleClasses },
     { key: 'packs', title: 'Class packs', products: packs },
   ].filter((group) => group.products.length);
 }
@@ -54,7 +51,7 @@ export function membershipClassRate(product: {
   if (!classes || classes < 1) return null;
   const rate = (product.priceCents / 100 / classes).toFixed(2);
   const comparison = product.isUnlimited
-    ? `Ex. At ${classes} classes a month, you would pay`
+    ? `At ${classes} classes a month, you pay`
     : `Use all ${classes} each month and pay`;
   return `A standard class is $25. ${comparison} $${rate} per class.`;
 }

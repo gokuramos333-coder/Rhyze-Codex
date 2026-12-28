@@ -1,7 +1,5 @@
-import { endOfGiftWindow } from '@/lib/gift-certificates/dates';
-import { isVipMonthlyEventCredit, vipMonthlyCreditCovers } from '@/lib/domain/credits/vip-event-policy';
-import { isPublicEvent } from '@/lib/catalog/member-class-event';
-import { classTicketCanBook, classTicketCanTransfer } from '@/lib/payments/class-ticket';
+import { isNovember2026EventDate } from '@/lib/domain/credits/november-vip-policy';
+import { classTicketBinding, classTicketCanBook } from '@/lib/payments/class-ticket';
 import type { BookingAccessType } from '@/lib/domain/bookings/cancellation-policy';
 
 export type AttendanceValue =
@@ -76,9 +74,7 @@ export function complimentaryStandardAccessCanBook(input: {
   );
 }
 
-type EventCreditBooking = {
-  isUnlimited?: boolean;
-  slug?: string;
+export function eventCreditCanBook(input: {
   label: string;
   sourceProductKind: string | null | undefined;
   isEvent: boolean;
@@ -88,17 +84,22 @@ type EventCreditBooking = {
   now?: Date;
   validFrom?: Date;
   validUntil?: Date | null;
-};
-
-export function eventCreditCanBook(input: EventCreditBooking) {
-  if (input.sourceProductKind || !input.label.startsWith(EVENT_CREDIT_LABEL_PREFIX)) return false;
-  if (isVipMonthlyEventCredit(input.label)) return isPublicEvent(input) && vipMonthlyCreditCovers(input);
-  return true;
-}
-
-export function creditKindAllowsOccurrence(input: EventCreditBooking) {
-  if (input.isEvent || isVipMonthlyEventCredit(input.label)) return eventCreditCanBook(input);
-  return true;
+}) {
+  const specialtyText = `${input.className ?? ''} ${input.instructorName ?? ''}`.toLowerCase();
+  const triciaSpecialty = specialtyText.includes('tricia');
+  const vipComplimentaryEventCredit = input.label.toLowerCase().includes('vip complimentary');
+  const novemberEvent = input.isEvent && isNovember2026EventDate(input.occurrenceStartsAt);
+  // Use existing monthly inventory, never extend its booking/expiry window.
+  const validNovemberCredit = Boolean(input.now && input.validFrom && input.validUntil && input.occurrenceStartsAt &&
+    input.validFrom <= input.now && input.now < input.validUntil &&
+    input.validFrom <= input.occurrenceStartsAt && input.occurrenceStartsAt < input.validUntil);
+  if (novemberEvent && vipComplimentaryEventCredit && !validNovemberCredit) return false;
+  return (
+    (input.isEvent || input.label.startsWith(EVENT_CREDIT_LABEL_PREFIX)) &&
+    !(triciaSpecialty && vipComplimentaryEventCredit && !novemberEvent) &&
+    !input.sourceProductKind &&
+    input.label.startsWith(EVENT_CREDIT_LABEL_PREFIX)
+  );
 }
 
 export function noShowFeeDecision(input: {
@@ -129,18 +130,13 @@ export function noShowFeeDecision(input: {
   return { amountCents: 0, courtesyApplied: false, reason: 'NON_TRIAL' as const };
 }
 
-export function isStandaloneSingleClassPurchase(productKind: string | null | undefined, policy: unknown) {
-  return productKind === 'DROP_IN' && classTicketCanTransfer(policy);
-}
-
-/** Exclusive midnight after the three-month anniversary in the studio's timezone. */
-export function singleClassCreditValidUntil(paidAt: Date) {
-  return new Date(endOfGiftWindow(paidAt, 3).getTime() + 1);
-}
-
-export function singleClassCreditExpiresAt(paidAt: Date, validUntil?: Date | null) {
-  const cutoff = singleClassCreditValidUntil(paidAt);
-  return validUntil && validUntil < cutoff ? validUntil : cutoff;
+function monthKeyInNewYork(value: Date) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(value);
+  return `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}`;
 }
 
 export function standardSingleClassCreditCanBook(input: {
@@ -154,13 +150,21 @@ export function standardSingleClassCreditCanBook(input: {
   refundedAmountCents?: number;
   occurrenceId?: string;
 }) {
-  if (input.productKind !== 'DROP_IN' || !input.paidAt || input.purchaseStatus !== 'PAID' ||
-      input.refundedAmountCents || input.isEvent || input.occurrenceStartsAt < input.paidAt) return false;
-  if (!isStandaloneSingleClassPurchase(input.productKind, input.purchasePolicy)) {
-    return classTicketCanBook(input.purchasePolicy, input.occurrenceId, input.occurrenceStartsAt) &&
-      (!input.validUntil || input.occurrenceStartsAt < input.validUntil);
-  }
-  return input.occurrenceStartsAt < singleClassCreditExpiresAt(input.paidAt, input.validUntil);
+  return (
+    input.productKind === 'DROP_IN' &&
+    !!input.paidAt &&
+    !input.isEvent &&
+    classTicketCanBook(input.purchasePolicy, input.occurrenceId, input.occurrenceStartsAt) &&
+    (!classTicketBinding(input.purchasePolicy) || (input.purchaseStatus === 'PAID' && !input.refundedAmountCents)) &&
+    (classTicketBinding(input.purchasePolicy) || monthKeyInNewYork(input.paidAt) === monthKeyInNewYork(input.occurrenceStartsAt)) &&
+    (!input.validUntil || input.occurrenceStartsAt <= input.validUntil)
+  );
+}
+
+export function singleClassCreditValidUntil(paidAt: Date) {
+  const validUntil = new Date(paidAt);
+  validUntil.setMonth(validUntil.getMonth() + 1);
+  return validUntil;
 }
 
 export function instructorAugustStandardClassAccess(input: {

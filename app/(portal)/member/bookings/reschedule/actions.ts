@@ -14,7 +14,7 @@ import { queueEmail } from '@/lib/notifications/email-queue';
 import { bookingPolicySnapshotWithAccess } from '@/lib/domain/bookings/booking-access';
 import { chargeAttendanceFee, refundAttendanceFee } from '@/lib/payments/attendance-fee';
 import { vipEntitlementInclude } from '@/lib/domain/credits/vip-access';
-import { transferCreditReference, transferBookingAccessType, currentTransferEntitlementAllowed } from '@/lib/domain/transfers/transfer-entitlement';
+import { transferBookingAccessType, currentTransferEntitlementAllowed } from '@/lib/domain/transfers/transfer-entitlement';
 
 export async function rescheduleMemberBookingAction(formData: FormData) {
   const user = await requireArea('member');
@@ -48,7 +48,6 @@ export async function rescheduleMemberBookingAction(formData: FormData) {
   });
   if (!classTicketCanTransfer(booking.policySnapshot) || !classTicketCanTransfer(reservation?.creditAccount.sourcePurchase?.policyAcceptance)) redirect('/member/bookings?result=class-ticket-transfer');
   const reservedProductKind = reservation?.creditAccount.sourcePurchase?.product.kind ?? null;
-  const creditReference = transferCreditReference(booking.policySnapshot, reservation);
   const accessType = transferBookingAccessType({
     policySnapshot: booking.policySnapshot,
     bookingSource: booking.source,
@@ -72,8 +71,8 @@ export async function rescheduleMemberBookingAction(formData: FormData) {
     include: { template: true },
   });
   if (!requestedDestination) redirect('/member/bookings?result=reschedule-destination');
-  if (!await currentTransferEntitlementAllowed(prisma, { accessType, ...creditReference, user: booking.user, sourceIsEvent: booking.occurrence.template.isEvent,
-    destinationIsEvent: requestedDestination.template.isEvent, destinationSlug: requestedDestination.template.slug, destinationStartsAt: requestedDestination.startAt, now: new Date() })) {
+  if (!await currentTransferEntitlementAllowed(prisma, { accessType, creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id, user: booking.user, sourceIsEvent: booking.occurrence.template.isEvent,
+    destinationIsEvent: requestedDestination.template.isEvent, destinationStartsAt: requestedDestination.startAt, now: new Date() })) {
     redirect('/member/bookings?result=reschedule-destination');
   }
   const [requestedOccupied, requestedOverlap] = await Promise.all([
@@ -100,10 +99,10 @@ export async function rescheduleMemberBookingAction(formData: FormData) {
 
   const preflightUser = await prisma.user.findUnique({ where: { id: user.id }, include: { instructorProfile: true, creditAccounts: transferCreditAccountsInclude, memberships: { include: vipEntitlementInclude } } });
   if (!preflightUser || !await currentTransferEntitlementAllowed(prisma, {
-    ...creditReference,
+    creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,
     accessType: transferBookingAccessType({ policySnapshot: booking.policySnapshot, bookingSource: booking.source, reservation, memberships: preflightUser.memberships }),
     user: preflightUser, sourceIsEvent: booking.occurrence.template.isEvent,
-    destinationIsEvent: requestedDestination.template.isEvent, destinationSlug: requestedDestination.template.slug, destinationStartsAt: requestedDestination.startAt, now: new Date(),
+    destinationIsEvent: requestedDestination.template.isEvent, destinationStartsAt: requestedDestination.startAt, now: new Date(),
   })) redirect('/member/bookings?result=reschedule-destination');
   if ([booking.occurrenceId, destinationId].some(id => specialEventIdentity(id))) throw new Error('Special-event ticket changes require staff ticket management; no transfer fee was charged.');
   const feeResult = feeCents > 0
@@ -145,10 +144,10 @@ export async function rescheduleMemberBookingAction(formData: FormData) {
     if (!destination) return false;
     const currentUser = await tx.user.findUnique({ where: { id: user.id }, include: { instructorProfile: true, creditAccounts: transferCreditAccountsInclude, memberships: { include: vipEntitlementInclude } } });
     if (!currentUser || !await currentTransferEntitlementAllowed(tx, {
-      ...creditReference,
+      creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,
       accessType: transferBookingAccessType({ policySnapshot: booking.policySnapshot, bookingSource: booking.source, reservation, memberships: currentUser.memberships }),
       user: currentUser, sourceIsEvent: booking.occurrence.template.isEvent,
-      destinationIsEvent: destination.template.isEvent, destinationSlug: destination.template.slug, destinationStartsAt: destination.startAt, now: new Date() })) return false;
+      destinationIsEvent: destination.template.isEvent, destinationStartsAt: destination.startAt, now: new Date() })) return false;
     const occupied = await tx.booking.count({ where: { occurrenceId: destinationId, status: 'CONFIRMED' } });
     if (occupied + destination.historicalSignupCount + (destination.pendingTicketSeats ?? 0) >= destination.capacity) return false;
     const overlap = await tx.booking.findFirst({

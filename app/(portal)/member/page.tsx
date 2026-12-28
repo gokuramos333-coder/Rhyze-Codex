@@ -1,4 +1,3 @@
-import { applySingleClassCreditWindows } from '@/lib/domain/credits/single-class-credit';
 import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { bookableCreditStart, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
 import Link from 'next/link';
@@ -84,7 +83,7 @@ export default async function MemberHomePage() {
       now,
     })),
   );
-  const creditBalances = availableCreditSummary(applySingleClassCreditWindows(credits, now)
+  const creditBalances = availableCreditSummary(credits
     .filter((account) => {
       if (expiry.creditAccounts.has(account.id)) return false;
       if (isTwoWeekAccount(account) && (account.sourcePurchase?.status !== 'PAID' || account.sourcePurchase?.refundedAmountCents)) return false;

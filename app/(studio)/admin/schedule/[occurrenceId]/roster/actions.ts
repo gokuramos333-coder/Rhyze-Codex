@@ -23,7 +23,7 @@ import {
   complimentaryStandardAccessCanBook,
   creditAccountCanBook,
   EVENT_CREDIT_LABEL_PREFIX,
-  creditKindAllowsOccurrence,
+  eventCreditCanBook,
   instructorStandardClassAccess,
   standardSingleClassCreditCanBook,
 } from '@/lib/domain/bookings/booking-rules';
@@ -151,14 +151,17 @@ export async function addMemberToClassAction(formData: FormData) {
       if (decemberOffer && !singleEventCreditCovers(account, now, occurrence.startAt)) return false;
       const productKind = currentCreditProduct(account)?.kind ?? null;
       if (productKind === 'INTRO_TRIAL' && (!trial?.trialAccess?.allowed || account.sourcePurchaseId !== trial.trial?.purchaseId)) return false;
-      const validEventAccess = creditKindAllowsOccurrence({
-        label: account.label, isUnlimited: account.isUnlimited, slug: occurrence.template.slug,
-        occurrenceStartsAt: occurrence.startAt, now, validFrom: account.validFrom, validUntil: account.validUntil,
+      const isEventCredit = eventCreditCanBook({
+        label: account.label,
+          occurrenceStartsAt: occurrence.startAt, now, validFrom: account.validFrom, validUntil: account.validUntil,
         sourceProductKind: productKind,
         isEvent: occurrence.template.isEvent,
         className: occurrence.template.name,
         instructorName: occurrence.instructor?.name ?? occurrence.instructor?.email,
       });
+      const validEventAccess = occurrence.template.isEvent
+        ? isEventCredit
+        : true;
       const productAllowsOccurrence = complimentaryStandardAccessCanBook({
         customPlanType: currentCreditProduct(account)?.customPlanType,
         isEvent: occurrence.template.isEvent,

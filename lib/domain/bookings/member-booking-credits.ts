@@ -1,4 +1,3 @@
-import { applySingleClassCreditWindows } from '@/lib/domain/credits/single-class-credit';
 import { legacyTrialExpiry, type LegacyTrialExpiry } from './legacy-trial-access';
 import type { Prisma } from '@prisma/client';
 import { bookableCreditStart, introAccountAllows } from './two-week-intro';
@@ -10,7 +9,7 @@ import { availableMembershipCredits } from '@/lib/domain/credits/membership-rene
 import { vipCreditAccountCanBook } from '@/lib/domain/credits/vip-access';
 import { prioritizeMemberEventCredits } from './member-event-credits';
 import { vipRenewalReservation, type RenewalMembership } from './vip-renewal-reservation';
-import { complimentaryStandardAccessCanBook, creditAccountCanBook, creditKindAllowsOccurrence, standardSingleClassCreditCanBook } from './booking-rules';
+import { complimentaryStandardAccessCanBook, creditAccountCanBook, eventCreditCanBook, standardSingleClassCreditCanBook } from './booking-rules';
 import { singleEventCreditCovers } from '@/lib/payments/special-event-credit';
 
 type Occurrence = { id: string; startAt: Date; endAt: Date; template: { isEvent: boolean; name: string; slug: string }; instructor: { name: string | null } | null };
@@ -70,19 +69,22 @@ export async function memberBookingAccess(tx: Prisma.TransactionClient, userId: 
   });
   const expiry = await legacyTrialExpiry(tx, userId, now, memberships, accounts, occurrence.startAt);
   const { trial, trialAccess } = await memberTrialForBooking(tx, userId, occurrence, now, expiry);
-  const eligible = prioritizeMemberEventCredits(applySingleClassCreditWindows(accounts, now), occurrence.template).filter(
+  const eligible = prioritizeMemberEventCredits(accounts, occurrence.template).filter(
     (item) => {
       if (expiry.creditAccounts.has(item.id)) return false;
       if (specialEvent && !singleEventCreditCovers(item, now, occurrence.startAt)) return false;
       const productKind = currentCreditProduct(item)?.kind ?? null;
-      const validEventAccess = creditKindAllowsOccurrence({
-        label: item.label, isUnlimited: item.isUnlimited, slug: occurrence.template.slug,
+      const isEventCredit = eventCreditCanBook({
+        label: item.label,
         occurrenceStartsAt: occurrence.startAt, now, validFrom: item.validFrom, validUntil: item.validUntil,
         sourceProductKind: productKind,
         isEvent: occurrence.template.isEvent,
         className: occurrence.template.name,
         instructorName: occurrence.instructor?.name,
       });
+      const validEventAccess = occurrence.template.isEvent
+        ? isEventCredit
+        : true;
       const isSingleClassCredit = productKind === 'DROP_IN';
       const validIntroTrialCredit = productKind !== 'INTRO_TRIAL' || (trialAccess?.allowed === true && item.sourcePurchaseId === trial?.purchaseId);
       const productAllowsOccurrence = complimentaryStandardAccessCanBook({

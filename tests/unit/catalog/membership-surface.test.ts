@@ -3,15 +3,29 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 describe('public membership surfaces', () => {
-  it('shares plan cards across public comparisons and keeps class-specific booking available', () => {
+  it('keeps the single-class drop-in on booking pages only', () => {
+    const pricingSource = readFileSync(
+      'components/sections/PricingCards.tsx',
+      'utf8',
+    );
     const membershipsSource = readFileSync('app/memberships/page.tsx', 'utf8');
-    const joinSource = readFileSync('app/join/page.tsx', 'utf8');
     const bookingSource = readFileSync('app/book/[slug]/page.tsx', 'utf8');
 
+    expect(pricingSource).toContain("kind: { not: 'DROP_IN' }");
     expect(membershipsSource).toContain('<PricingCards />');
-    expect(joinSource).toContain('<PricingCards />');
     expect(bookingSource).toContain("'DROP_IN'");
     expect(bookingSource).toContain('Single Class');
+  });
+
+  it('sends signed-in members to their selected plan instead of account creation', () => {
+    const pricingSource = readFileSync(
+      'components/sections/PricingCards.tsx',
+      'utf8',
+    );
+
+    expect(pricingSource).toContain("import { auth } from '@/auth'");
+    expect(pricingSource).toContain('/member/membership?plan=');
+    expect(pricingSource).toContain('callbackUrl=');
   });
 
   it('provides a private OG Rhyze Tribe destination without listing it publicly', () => {

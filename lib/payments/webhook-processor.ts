@@ -1,4 +1,3 @@
-import { isStandaloneSingleClassPurchase, singleClassCreditValidUntil } from '@/lib/domain/bookings/booking-rules';
 import { fulfillGiftCheckout } from '@/lib/gift-certificates/fulfillment';
 import { INTRO_ACCOUNT_PREFIX, isNewIntro, isSevenDayFlyer } from '@/lib/domain/bookings/two-week-intro';
 import { isTwoWeekIntroEligible, introClientAccounts } from '@/lib/domain/bookings/intro-entitlement';
@@ -433,11 +432,10 @@ async function fulfillProductPurchase(
   // Owner approval acquires financial ownership before the entitlement and receipt rows.
   if (introPurchase && action.paymentIntentId) await financialLock(tx, null, action.paymentIntentId);
   if (prior && isNewIntro(prior.productId)) await lockMembershipEntitlements(tx, prior.userId);
-  // One-time settlement and reversal share Purchase -> PaymentRecord lock order.
+  // Pack settlement and reversal share Purchase -> PaymentRecord lock order.
   // Reread after waiting: a distinct/delayed success is not authority to undo
   // a refund or dispute, nor to rewrite the receipt or grant credits again.
-  const standaloneSingleClass = prior && isStandaloneSingleClassPurchase(prior.product.kind, prior.policyAcceptance);
-  if (prior && ((prior.product.kind === 'CLASS_PACK' && prior.product.billingInterval === 'ONE_TIME') || introPurchase || standaloneSingleClass)) {
+  if (prior && ((prior.product.kind === 'CLASS_PACK' && prior.product.billingInterval === 'ONE_TIME') || introPurchase)) {
     await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${action.purchaseId} FOR UPDATE`;
     prior = await tx.purchase.findUnique({
       where: { id: action.purchaseId },
@@ -456,8 +454,6 @@ async function fulfillProductPurchase(
       payments.some(payment => payment.refundedAmountCents > 0 ||
         ['REFUNDED', 'PARTIALLY_REFUNDED', 'DISPUTED'].includes(payment.status))
     )) return;
-    // A settled Single Class already has its grant and receipt in this transaction's history.
-    if (standaloneSingleClass && prior?.paidAt) return;
   }
   const session = event.data.object as Stripe.Checkout.Session;
   const noCharge = action.amountCents === 0 && !action.paymentIntentId && session.payment_status === 'no_payment_required';
@@ -622,9 +618,7 @@ async function fulfillProductPurchase(
         sourcePurchaseId: purchase.id,
         ...(isNewIntro(purchase.productId) ? { id: INTRO_ACCOUNT_PREFIX + purchase.id } : {}),
         label: purchase.product.name,
-        ...(standaloneSingleClass
-          ? { validFrom: action.occurredAt, validUntil: singleClassCreditValidUntil(action.occurredAt) }
-          : classTicketCreditTerms(purchase.policyAcceptance)),
+        ...classTicketCreditTerms(purchase.policyAcceptance),
         isUnlimited: purchase.product.isUnlimited,
         entries: checkoutCredits
           ? {

@@ -1,12 +1,10 @@
 import { planDisplayName } from '@/lib/catalog/public-plan-display';
-import { singleClassValidityCopy } from '@/lib/catalog/membership-copy';
 import type Stripe from 'stripe';
 import type { BillingInterval } from '@prisma/client';
 
 export function buildProductCheckoutLineItem(product: {
   id: string;
   name: string;
-  kind?: string;
   description: string;
   priceCents: number;
   billingInterval: BillingInterval;
@@ -19,9 +17,6 @@ export function buildProductCheckoutLineItem(product: {
   // product edit. Never let that ID change the customer's purchase cadence.
   // Match the existing event-checkout pattern: server-owned amount, no renewal.
   if (product.billingInterval === 'ONE_TIME') {
-    const description = product.kind === 'DROP_IN' && !product.description?.includes(singleClassValidityCopy)
-      ? [product.description, singleClassValidityCopy].filter(Boolean).join(' ')
-      : product.description;
     return {
       quantity: 1,
       price_data: {
@@ -29,7 +24,7 @@ export function buildProductCheckoutLineItem(product: {
         unit_amount: product.priceCents,
         product_data: {
           name: planDisplayName(product),
-          ...(description ? { description } : {}),
+          ...(product.description ? { description: product.description } : {}),
           metadata: { rhyzeProductId: product.id },
         },
       },

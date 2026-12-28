@@ -1,11 +1,9 @@
-import { isVipMonthlyEventCredit, vipMonthlyCreditCovers } from '@/lib/domain/credits/vip-event-policy';
-import { isPublicEvent } from '@/lib/catalog/member-class-event';
 import type { Prisma } from '@prisma/client';
 import { legacyTrialExpiry, type LegacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { isTwoWeekAccount, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
 import { GIFT_CREDIT_PREFIX, giftCreditAllows } from '@/lib/domain/credits/gift-credit';
 import { ownerUnlimitedAccessAllows, type OwnerUnlimitedAccount } from '@/lib/domain/credits/owner-unlimited-access';
-import { instructorStandardClassAccess, standardSingleClassCreditCanBook } from '@/lib/domain/bookings/booking-rules';
+import { instructorStandardClassAccess } from '@/lib/domain/bookings/booking-rules';
 import { giftedVipThrough, vipCreditBenefit, vipMembershipPaidThrough, type VipEntitlementMembership } from '@/lib/domain/credits/vip-access';
 import { bookingAccessType } from '@/lib/domain/bookings/booking-access';
 import { isAdminAssignment, manualAssignmentWindowAllows } from '@/lib/domain/credits/manual-assignment-access';
@@ -31,37 +29,15 @@ export function transferBookingAccessType(input: {
   });
 }
 
-export function transferCreditReference(
-  policy: unknown,
-  reservation: { creditAccount: { id: string; sourcePurchase?: { product: { kind: string } } | null } } | null,
-) {
-  const snapshot = policy as { creditAccountId?: string; accessProductKind?: string } | null;
-  const account = reservation?.creditAccount;
-  const reservedSingle = account?.sourcePurchase?.product.kind === 'DROP_IN';
-  return {
-    creditAccountId: reservedSingle ? account.id : snapshot?.creditAccountId ?? account?.id,
-    singleClassBooking: reservedSingle || snapshot?.accessProductKind === 'DROP_IN',
-  };
-}
-
 type TransferInput = {
   expiry?: LegacyTrialExpiry;
   accessType: string;
   creditAccountId?: string | null;
-  singleClassBooking?: boolean;
-  user: { creditAccounts?: TransferCreditAccount[]; role: string; status: string; instructorProfile: { isActive: boolean } | null; memberships: (VipEntitlementMembership & { activatedAt?: Date | null })[] };
+  user: { creditAccounts?: OwnerUnlimitedAccount[]; role: string; status: string; instructorProfile: { isActive: boolean } | null; memberships: (VipEntitlementMembership & { activatedAt?: Date | null })[] };
   sourceIsEvent: boolean;
   destinationIsEvent: boolean;
-  destinationSlug?: string;
   destinationStartsAt: Date;
   now: Date;
-};
-
-type TransferCreditAccount = Omit<OwnerUnlimitedAccount, 'sourcePurchase'> & {
-  sourcePurchase?: {
-    status: string; refundedAmountCents: number; paidAt?: Date | null;
-    policyAcceptance?: unknown; product?: { kind: string };
-  } | null;
 };
 
 export function transferTrialExpiry(tx: Prisma.TransactionClient, user: TransferInput['user'] & { id: string }, now: Date, through: Date) {
@@ -79,23 +55,9 @@ export function transferEntitlementAllowed(input: TransferInput) {
   const accountExpiry = input.creditAccountId && input.expiry?.creditAccounts.get(input.creditAccountId);
   if (accountExpiry && accountExpiry <= input.destinationStartsAt) return false;
   if (input.user.status !== 'ACTIVE' || input.sourceIsEvent !== input.destinationIsEvent) return false;
-  const reserved = input.user.creditAccounts?.find(account => account.id === input.creditAccountId);
-  const purchase = reserved?.sourcePurchase;
-  if (input.singleClassBooking || purchase?.product?.kind === 'DROP_IN') {
-    return standardSingleClassCreditCanBook({
-      productKind: purchase?.product?.kind, paidAt: purchase?.paidAt,
-      purchasePolicy: purchase?.policyAcceptance, purchaseStatus: purchase?.status,
-      refundedAmountCents: purchase?.refundedAmountCents, validUntil: reserved?.validUntil,
-      occurrenceStartsAt: input.destinationStartsAt, isEvent: input.destinationIsEvent,
-    });
-  }
-  if (input.creditAccountId?.startsWith('vip-event:') || (reserved && isVipMonthlyEventCredit(reserved.label))) {
-    if (!reserved || !isPublicEvent({ isEvent: input.destinationIsEvent, slug: input.destinationSlug }) ||
-        !vipMonthlyCreditCovers({ ...reserved, now: input.now, occurrenceStartsAt: input.destinationStartsAt })) return false;
-  }
   if (input.accessType === 'TWO_WEEK_INTRO' || isTwoWeekAccount({ id: input.creditAccountId ?? '' })) {
     const intro = input.user.creditAccounts?.find(account => account.id === input.creditAccountId);
-    return Boolean(intro?.validUntil && introAccountAllows(intro, input.destinationStartsAt, input.destinationIsEvent));
+    return Boolean(intro?.validUntil && introAccountAllows({ ...intro, sourcePurchase: intro.sourcePurchase as { status: string; refundedAmountCents: number } | undefined }, input.destinationStartsAt, input.destinationIsEvent));
   }
   if (input.creditAccountId?.startsWith(GIFT_CREDIT_PREFIX)) {
     const gift = input.user.creditAccounts?.find(a => a.id === input.creditAccountId);

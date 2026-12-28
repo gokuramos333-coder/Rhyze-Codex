@@ -40,7 +40,6 @@ import {
 import { validateMembershipFreeze } from '@/lib/domain/memberships/freeze-policy';
 import { STUDIO_TIME_ZONE } from '@/lib/config/studio';
 import {
-  isManualCreditGrant,
   manualCreditAccountCanBeDeleted,
   manualCreditLabel,
 } from '@/lib/domain/credits/manual-credit';
@@ -264,7 +263,11 @@ export async function updateManualMemberCreditsAction(formData: FormData) {
     where: { id: creditAccountId, userId },
     include: { entries: { orderBy: { createdAt: 'asc' } } },
   });
-  if (!account || !isManualCreditGrant(account)) redirectManualCreditError(userId);
+  if (!account || account.isUnlimited) redirectManualCreditError(userId);
+  const isManualGrant = account.entries.some(
+    (entry) => entry.type === 'GRANT' && entry.reason?.startsWith('Manual admin credit grant:'),
+  );
+  if (!isManualGrant) redirectManualCreditError(userId);
 
   const currentBalance = account.entries.reduce((sum, entry) => sum + entry.quantity, 0);
   const adjustment = quantity - currentBalance;

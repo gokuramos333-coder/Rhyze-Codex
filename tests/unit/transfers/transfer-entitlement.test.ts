@@ -4,33 +4,6 @@ import { transferBookingAccessType, transferEntitlementAllowed } from '@/lib/dom
 const now = new Date('2026-09-21T16:00Z');
 const user = { role: 'INSTRUCTOR', status: 'ACTIVE', instructorProfile: { isActive: true }, memberships: [] };
 describe('transfers cannot bypass the original entitlement', () => {
-  it('checks the original paid single purchase and the destination against its final New York day', () => {
-    const paidAt = new Date('2026-02-01T02:00Z'); // January 31 in New York.
-    const sourcePurchase = { paidAt, product: { kind: 'DROP_IN' }, status: 'PAID', refundedAmountCents: 0 };
-    const account = { id: 'single', label: 'Single Class', validFrom: paidAt, validUntil: null, sourcePurchase };
-    const input = { creditAccountId: account.id, user: { ...user, creditAccounts: [account] }, accessType: 'STANDARD',
-      sourceIsEvent: false, destinationIsEvent: false, now: new Date('2026-04-22T12:00Z'), destinationStartsAt: new Date('2026-05-01T03:59:59.999Z') };
-    expect(transferEntitlementAllowed(input)).toBe(true);
-    expect(transferEntitlementAllowed({ ...input, destinationStartsAt: new Date('2026-05-01T04:00Z') })).toBe(false);
-    for (const invalid of [{ ...sourcePurchase, refundedAmountCents: 1 }, { ...sourcePurchase, status: 'FAILED' },
-      { ...sourcePurchase, policyAcceptance: { classTicket: {} } }]) {
-      expect(transferEntitlementAllowed({ ...input, user: { ...user, creditAccounts: [{ ...account, sourcePurchase: invalid }] } })).toBe(false);
-    }
-  });
-  it('keeps a VIP event reservation inside its original month even when the membership is paid past month-end', () => {
-    const validFrom = new Date('2026-12-01T05:00Z'), validUntil = new Date('2027-01-01T05:00Z');
-    const membershipEnd = new Date('2027-01-22T05:00Z');
-    const membership = { id: 'vip', userId: 'member', purchaseId: 'paid', status: 'ACTIVE', currentPeriodEnd: membershipEnd,
-      product: { kind: 'VIP' }, purchase: { status: 'PAID', paidAt: validFrom,
-        creditAccount: { id: 'unlimited', isUnlimited: true, validFrom, validUntil: membershipEnd } } };
-    const credit = { id: 'monthly', label: 'Event credit — December 2026 VIP complimentary event credit — expires 2026-12-31',
-      isUnlimited: false, sourcePurchaseId: null, validFrom, validUntil };
-    const input = { user: { ...user, memberships: [membership], creditAccounts: [credit] }, creditAccountId: credit.id,
-      accessType: 'VIP', sourceIsEvent: true, destinationIsEvent: true, now: new Date('2026-12-22T12:00Z'), destinationStartsAt: validUntil };
-    expect(transferEntitlementAllowed(input)).toBe(false);
-    expect(transferEntitlementAllowed({ ...input, destinationStartsAt: new Date(+validUntil - 1) })).toBe(true);
-    expect(transferEntitlementAllowed({ ...input, sourceIsEvent: false, destinationIsEvent: false, destinationStartsAt: input.now })).toBe(false);
-  });
   it('keeps a standard-class manual assignment inside its original window during transfer', () => {
     const start = new Date('2026-09-29T17:00Z');
     const end = new Date('2027-02-02T04:59:59.999Z');
