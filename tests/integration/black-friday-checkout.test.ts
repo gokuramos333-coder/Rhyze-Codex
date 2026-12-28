@@ -1397,6 +1397,9 @@ async function signedDelivery(id:string,type:string,object:any) {
 }
 
 it.each(['pair','legacy','capacity'] as const)('final F1 adopts the real clean sync writer for %s, preserving charge and receipt across replay',async path=>{
+ // Exercise pre-event checkout and settlement even after the fixture date.
+ vi.useFakeTimers({toFake:['Date']}).setSystemTime(now);
+ onTestFinished(() => { vi.useRealTimers(); });
  const e=decemberEvents[0];await decemberDate(e);const userId=await user('F1 '+path);
  const {paidEventDisplayCount,specialEventRoster}=await import('@/lib/payments/special-event-roster');
  const before=await paidEventDisplayCount(e.id);
@@ -1478,6 +1481,9 @@ it.each(['refund','dispute','concurrent'] as const)('final F2 retains signed %s 
 });
 
 it('final F3 unsigned active buyer recovers the exact special occurrence from the checkout POST',async()=>{
+ // Exercise pre-event checkout and settlement even after the fixture date.
+ vi.useFakeTimers({toFake:['Date']}).setSystemTime(now);
+ onTestFinished(() => { vi.useRealTimers(); });
  const e=decemberEvents[0];await decemberDate(e);const owner=buyer;buyer=await user('F3 Waiver Buyer');
  await db.waiverAcceptance.deleteMany({where:{userId:buyer}});
  const calls=stripe.checkout.sessions.create.mock.calls.length;
