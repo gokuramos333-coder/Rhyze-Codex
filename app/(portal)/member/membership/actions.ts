@@ -402,24 +402,26 @@ export async function startCheckoutAction(formData: FormData) {
         if (!price.active || price.currency !== 'usd' || price.unit_amount !== january.quote.priceCents ||
             price.recurring?.interval !== 'month' || price.recurring.interval_count !== 1) throw Error('Monthly price mismatch.');
       }
-      const execute = () => runDiscountCheckout({
-        beforePayload: tier ? () => authorizeTier() : undefined,
-        userId: user.id, productId: product.id, purchaseData, build: buildParams,
-        tier, code: referralCodeInput || (offer ? choice + ':' + offer.reference : 'standard-tier:' + product.id + ':' + product.stripePriceId + ':' + product.priceCents),
-        januaryOffer: offer ?? undefined,
-        create: (params, options) => tier
-          ? submitTier(() => stripe.checkout.sessions.create(params, { ...options, ...providerLimits }))
-          : stripe.checkout.sessions.create(params, options),
-        retrieve: id => tier ? stripe.checkout.sessions.retrieve(id, {}, providerLimits) : stripe.checkout.sessions.retrieve(id),
-        expire: id => submitTier(() => stripe.checkout.sessions.expire(id, {}, { ...providerLimits, idempotencyKey: 'intro-expire-' + id })),
-      });
+      const execute = async () => {
+        const link = await runDiscountCheckout({
+          beforePayload: tier ? () => authorizeTier() : undefined,
+          userId: user.id, productId: product.id, purchaseData, build: buildParams,
+          tier, code: referralCodeInput || (offer ? choice + ':' + offer.reference : 'standard-tier:' + product.id + ':' + product.stripePriceId + ':' + product.priceCents),
+          januaryOffer: offer ?? undefined,
+          create: (params, options) => tier
+            ? submitTier(() => stripe.checkout.sessions.create(params, { ...options, ...providerLimits }))
+            : stripe.checkout.sessions.create(params, options),
+          retrieve: id => tier ? stripe.checkout.sessions.retrieve(id, {}, providerLimits) : stripe.checkout.sessions.retrieve(id),
+          expire: id => submitTier(() => stripe.checkout.sessions.expire(id, {}, { ...providerLimits, idempotencyKey: 'intro-expire-' + id })),
+        });
+        if (tier) await authorizeTier();
+        return link;
+      };
       // Cover new reservations, retries and returning an existing link.
       url = tier ? await withFinancialRelease(prisma, async (lock, deadline) => {
         authorizeTier = () => assertFinancialSubmission(lock, deadline);
         await authorizeTier();
-        const link = await execute();
-        await authorizeTier();
-        return link;
+        return execute();
       }) : await execute();
     } catch (error) {
       if (tier && error instanceof Error && error.message === inProgress) redirect('/member/membership?result=january-pending');
