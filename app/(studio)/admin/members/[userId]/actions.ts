@@ -44,6 +44,7 @@ import {
   manualCreditLabel,
 } from '@/lib/domain/credits/manual-credit';
 import { startAdminMembershipCheckout } from '@/lib/domain/memberships/admin-membership-checkout';
+import { ADMIN_EIGHT_PACK_ID, isAdminEightPack } from '@/lib/domain/memberships/admin-pack-quote';
 import {
   assignedMembershipRecords,
   parseAdminMembershipAssignmentInput,
@@ -893,17 +894,19 @@ async function reviewLockedMembershipChangeRequest(formData: FormData) {
   redirect(`/admin/members/${userId}?sent=request-review`);
 }
 
-export async function startAdminMembershipCheckoutAction(formData: FormData) {
+async function prepareAdminCheckout(formData: FormData) {
   const actor = await requireApprovedOwner();
   const userId = String(formData.get('userId') || '');
   const productId = String(formData.get('productId') || '');
   if (!userId || !productId || !stripeIsConfigured()) {
-    redirect(`/admin/members/${userId}?membership=checkout-error#start-membership`);
+    return null;
   }
   const origin = process.env.NEXT_PUBLIC_APP_URL || 'https://www.rhyzefitness.com';
   let checkoutUrl: string;
   try {
     checkoutUrl = await startAdminMembershipCheckout({ clientId: userId, productId, origin,
+      packDiscountType: String(formData.get('packDiscountType') || ''),
+      packDiscountValue: String(formData.get('packDiscountValue') || ''),
       monthlyPrice: String(formData.get('monthlyPrice') || ''),
       discountDuration: String(formData.get('discountDuration') || ''),
       discountMonths: String(formData.get('discountMonths') || ''),
@@ -918,6 +921,7 @@ export async function startAdminMembershipCheckoutAction(formData: FormData) {
         select: {
           id: true, name: true, kind: true, isActive: true,
           billingInterval: true, stripePriceId: true, priceCents: true,
+          includedCredits: true, isUnlimited: true, alwaysAvailable: true, availabilityStart: true, availabilityEnd: true,
         },
       }),
       hasCurrentMembership: async (id) => Boolean(await prisma.membership.findFirst({
@@ -926,11 +930,23 @@ export async function startAdminMembershipCheckoutAction(formData: FormData) {
       })),
       createPurchase: async (input) => prisma.$transaction(async tx => {
         await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+        const pack = Boolean(input.policyAcceptance?.adminPackQuote);
+        if (pack) {
+          await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${productId} FOR SHARE`;
+          const currentProduct = await tx.product.findUnique({ where: { id: input.productId } });
+          const client = await tx.user.findUnique({ where: { id: userId } });
+          if (!isAdminEightPack(currentProduct) || !client || client.status !== 'ACTIVE' || client.email.toLowerCase().endsWith('@rhyze.local') ||
+              !isDeepStrictEqual(input.policyAcceptance?.adminPackClient, { email: client.email, stripeCustomerId: client.stripeCustomerId })) throw Error('Pack or client changed. Review before checkout.');
+        }
         const current = await tx.membership.findFirst({where:{userId,...qualifyingMembershipWhere},select:{id:true}});
-        const pending = await tx.purchase.findFirst({where:{userId,status:'PENDING',policyAcceptance:{path:['source'],equals:'ADMIN_CHECKOUT'}},select:{id:true,productId:true,amountCents:true,policyAcceptance:true,stripeCheckoutSessionId:true,createdAt:true}});
-        if (current) throw Error('This client already has a current membership.');
+        const pending = await tx.purchase.findFirst({where:{userId, status: 'PENDING',
+          ...(pack ? { productId: ADMIN_EIGHT_PACK_ID } : {
+            productId: { not: ADMIN_EIGHT_PACK_ID }, policyAcceptance: { path: ['source'], equals: 'ADMIN_CHECKOUT' },
+          })},select:{id:true,productId:true,amountCents:true,policyAcceptance:true,stripeCheckoutSessionId:true,createdAt:true}});
+        if (current && !pack) throw Error('This client already has a current membership.');
         if (pending) {
           if (pending.productId !== input.productId || pending.amountCents !== input.amountCents || !isDeepStrictEqual(pending.policyAcceptance, input.policyAcceptance)) throw Error('A different admin checkout is pending. Complete or expire it in Stripe before changing the offer.');
+          if (pack && !pending.stripeCheckoutSessionId) throw Error('The previous pack checkout result needs provider review. Do not retry an unknown payment.');
           if (!pending.stripeCheckoutSessionId && Date.now() - pending.createdAt.getTime() > 23 * 60 * 60_000) throw Error('The previous checkout result needs a Stripe review before it can be retried.');
           return pending;
         }
@@ -951,6 +967,14 @@ export async function startAdminMembershipCheckoutAction(formData: FormData) {
       ),
       retrieveCheckoutSession: (id) => getStripe().checkout.sessions.retrieve(id),
       saveCheckoutSession: async (purchaseId, stripeCheckoutSessionId) => {
+        if (productId === ADMIN_EIGHT_PACK_ID) {
+          const saved = await prisma.purchase.updateMany({
+            where: { id: purchaseId, status: 'PENDING', userId, productId, stripeCheckoutSessionId: null },
+            data: { stripeCheckoutSessionId },
+          });
+          if (saved.count !== 1) throw Error('Pack purchase changed during checkout.');
+          return;
+        }
         await prisma.purchase.update({ where: { id: purchaseId }, data: { stripeCheckoutSessionId } });
       },
       failPurchase: async (purchaseId) => {
@@ -964,11 +988,25 @@ export async function startAdminMembershipCheckoutAction(formData: FormData) {
     console.error('Admin membership checkout failed', {
       userId,
       productId,
-      message: error instanceof Error ? error.message : 'Unknown checkout error',
+      message: productId === ADMIN_EIGHT_PACK_ID ? 'Pack checkout needs review' : error instanceof Error ? error.message : 'Unknown checkout error',
     });
-    redirect(`/admin/members/${userId}?membership=checkout-error#start-membership`);
+    return null;
   }
-  redirect(checkoutUrl);
+  return checkoutUrl;
+}
+
+export async function startAdminMembershipCheckoutAction(formData: FormData) {
+  const url = await prepareAdminCheckout(formData);
+  redirect(url || `/admin/members/${formData.get('userId')}?membership=checkout-error#start-membership`);
+}
+
+export async function createAdminPackLinkAction(formData: FormData): Promise<{url: string} | {error: string}> {
+  if (formData.get('productId') !== ADMIN_EIGHT_PACK_ID) return { error: 'Select the 8-Class Pack.' };
+  const url = await prepareAdminCheckout(formData);
+  if (!url || !url.startsWith('https://checkout.stripe.com/')) {
+    return { error: 'No verified link available. Check the client’s pending pack purchases in Stripe before retrying.' };
+  }
+  return { url };
 }
 
 export async function assignAdminMembershipAction(formData: FormData) {

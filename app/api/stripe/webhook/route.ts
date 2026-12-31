@@ -34,7 +34,17 @@ async function retainSignedEvent(event: Stripe.Event, rawBody: string, error?: s
     create:{id:event.id,type:event.type,payload:JSON.parse(rawBody),...(error?{error}:{})}};
   const normalIntent = adjustmentIntent(event);
   const intent = normalIntent || adjustmentIntent(event,extraGiftAdjustmentTypes);
-  if (!intent) return prisma.stripeEvent.upsert(receipt);
+  if (!intent) {
+    try { return await prisma.stripeEvent.upsert(receipt); }
+    catch (cause) {
+      // Prisma can emulate an empty-update upsert with SELECT then INSERT.
+      // A concurrent delivery may win insertion; retain that original evidence.
+      if (!(cause instanceof Prisma.PrismaClientKnownRequestError) || cause.code !== 'P2002') throw cause;
+      return error
+        ? prisma.stripeEvent.update({ where: { id: event.id }, data: { error } })
+        : prisma.stripeEvent.findUniqueOrThrow({ where: { id: event.id } });
+    }
+  }
   return retrySerializableTransaction(() => prisma.$transaction(async tx => {
     await financialLock(tx,null,intent);
     // Physical versions invalidate a paid transaction that began on an older snapshot.

@@ -461,6 +461,42 @@ async function fulfillProductPurchase(
     )) return;
   }
   const session = event.data.object as Stripe.Checkout.Session;
+  const packPolicy = prior?.policyAcceptance as { source?: string; adminPackQuote?: { credits?: number; amountCents?: number }; adminPackClient?: { email?: string; stripeCustomerId?: string | null } } | null;
+  const adminPack = packPolicy?.source === 'ADMIN_CHECKOUT' && !!packPolicy.adminPackQuote;
+  let retainedPackPayment: string | undefined;
+  if (prior && adminPack && packPolicy.adminPackQuote) {
+    if (prior.productId !== 'product-eight-class-pack-2026' || prior.product.kind !== 'CLASS_PACK' || prior.product.billingInterval !== 'ONE_TIME' ||
+        packPolicy.adminPackQuote.credits !== 8 || packPolicy.adminPackQuote.amountCents !== prior.amountCents ||
+        session.mode !== 'payment' || session.payment_status !== 'paid' || !action.paymentIntentId || action.subscriptionId ||
+        action.amountCents !== prior.amountCents || action.currency !== prior.currency || prior.currency !== 'usd' ||
+        session.id !== prior.stripeCheckoutSessionId || session.client_reference_id !== prior.id ||
+        session.metadata?.purchaseId !== prior.id || session.metadata?.userId !== prior.userId || session.metadata?.productId !== prior.productId ||
+        !packPolicy.adminPackClient?.email || session.metadata?.customerEmail !== packPolicy.adminPackClient.email ||
+        (packPolicy.adminPackClient.stripeCustomerId && action.customerId !== packPolicy.adminPackClient.stripeCustomerId) ||
+        (prior.stripePaymentIntentId && prior.stripePaymentIntentId !== action.paymentIntentId))
+      throw Error('Admin pack payment does not match the saved one-time quote and client.');
+    const records = await tx.$queryRaw<import('@prisma/client').PaymentRecord[]>`
+      SELECT * FROM "PaymentRecord"
+      WHERE "purchaseId" = ${prior.id} OR "stripeEventId" = ${event.id}
+         OR "stripePaymentIntentId" = ${action.paymentIntentId}
+         OR "stripeCheckoutSessionId" = ${action.sessionId}
+      ORDER BY id FOR UPDATE`;
+    const [record] = records;
+    if (records.length > 1 || (record && (
+      (record.purchaseId && record.purchaseId !== prior.id) ||
+      (record.userId && record.userId !== prior.userId) ||
+      (record.stripeCustomerId && record.stripeCustomerId !== action.customerId) ||
+      (record.stripePaymentIntentId && record.stripePaymentIntentId !== action.paymentIntentId) ||
+      (record.stripeCheckoutSessionId && record.stripeCheckoutSessionId !== action.sessionId) ||
+      (!record.stripeCheckoutSessionId && !record.stripePaymentIntentId) ||
+      record.kind !== 'PRODUCT_PURCHASE' || record.status !== 'SUCCEEDED' ||
+      record.amountCents !== prior.amountCents || record.currency !== prior.currency ||
+      record.refundedAmountCents || record.membershipId || record.stripeInvoiceId ||
+      record.stripeSubscriptionId || record.bookingId || record.commerceOrderId
+    ))) throw Error('Conflicting retained payment for this pack. Review required.');
+    retainedPackPayment = record?.id;
+    if (prior.paidAt) return;
+  }
   const noCharge = action.amountCents === 0 && !action.paymentIntentId && session.payment_status === 'no_payment_required';
   const legacySaleClosed = prior && isSevenDayFlyer(prior.product) && !prior.paidAt && !prior.product.isPublic &&
     prior.product.availabilityEnd && action.occurredAt >= prior.product.availabilityEnd;
@@ -555,7 +591,7 @@ async function fulfillProductPurchase(
     },
     include: { product: true, user: true },
   });
-  if (action.customerId) {
+  if (action.customerId && !adminPack) {
     await tx.user.update({
       where: { id: purchase.userId },
       data: { stripeCustomerId: action.customerId },
@@ -609,7 +645,7 @@ async function fulfillProductPurchase(
       },
     });
   }
-  const checkoutCredits = creditGrantForPayment(purchase.product, 'CHECKOUT');
+  const checkoutCredits = adminPack ? 8 : creditGrantForPayment(purchase.product, 'CHECKOUT');
   if (
     !returnIntroPayment && purchase.product.kind !== 'INTRO_TRIAL' &&
     purchase.product.billingInterval === 'ONE_TIME' &&
@@ -624,7 +660,7 @@ async function fulfillProductPurchase(
         ...(isNewIntro(purchase.productId) ? { id: INTRO_ACCOUNT_PREFIX + purchase.id } : {}),
         label: purchase.product.name,
         ...classTicketCreditTerms(purchase.policyAcceptance),
-        isUnlimited: purchase.product.isUnlimited,
+        isUnlimited: adminPack ? false : purchase.product.isUnlimited,
         entries: checkoutCredits
           ? {
               create: {
@@ -641,7 +677,17 @@ async function fulfillProductPurchase(
   const purchasedItemName = classTicket ? `${classTicket.name}${ticketFulfillment?.status === 'REVIEW' ? ' — booking needs studio review' : ' — class booked'}` : purchase.product.name;
   if (!action.subscriptionId) {
     let existingPaymentRecordLinked = false;
-    if (action.paymentIntentId || action.sessionId) {
+    // Never reassign another payment if a competing insert arrives after the lock.
+    if (adminPack && retainedPackPayment) {
+      await tx.paymentRecord.update({
+        where: { id: retainedPackPayment },
+        data: { userId: purchase.userId, purchaseId: purchase.id,
+          stripePaymentIntentId: action.paymentIntentId, stripeCheckoutSessionId: action.sessionId,
+          stripeCustomerId: action.customerId },
+      });
+      existingPaymentRecordLinked = true;
+    }
+    if (!adminPack && (action.paymentIntentId || action.sessionId)) {
       const linked = await tx.paymentRecord.updateMany({
         where: {
           OR: [
@@ -686,7 +732,7 @@ async function fulfillProductPurchase(
         stripePaymentIntentId: action.paymentIntentId,
         occurredAt: action.occurredAt,
       };
-      const existingPaymentRecord = await tx.paymentRecord.findFirst({
+      const existingPaymentRecord = adminPack ? null : await tx.paymentRecord.findFirst({
         where: {
           OR: [
             { stripeEventId: event.id },
