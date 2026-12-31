@@ -66,7 +66,6 @@ import {
   updateMemberMembershipAction,
 } from './actions';
 import { AdminMembershipStartForm } from '@/components/admin/AdminMembershipStartForm';
-import { AdminClassPackCheckoutForm } from '@/components/admin/AdminClassPackCheckoutForm';
 import { ADMIN_EIGHT_PACK_ID, isAdminEightPack } from '@/lib/domain/memberships/admin-pack-quote';
 import { CancelIntroTrialForm } from '@/components/admin/CancelIntroTrialForm';
 import { canCancelIntroTrial, trialBookingScope } from '@/lib/domain/memberships/intro-trial-cancellation-policy';
@@ -262,6 +261,8 @@ export default async function AdminMemberDetailPage(
     prisma.booking.findMany({ where: { userId: params.userId }, select: { policySnapshot: true, occurrence: { select: { startAt: true, endAt: true } } } }),
   ]);
   if (!member) notFound();
+  const packOption = member.status === 'ACTIVE' && !member.email.toLowerCase().endsWith('@rhyze.local') && isApprovedOwner({ ...actor, status: 'ACTIVE' }) && membershipProducts.some(isAdminEightPack)
+    ? { clientName: member.name || member.email, action: createAdminPackLinkAction } : undefined;
   const giftGrants = await prisma.auditLog.findMany({ where: { entityId: member.id, action: 'credit.gift-grant' }, select: { after: true, actor: { select: { name: true } } }, orderBy: { createdAt: 'desc' } });
   const clientPricingHistory = await prisma.membershipPlanChange.findMany({
     where: { membership: { userId: member.id }, status: { in: ['APPLIED', 'SCHEDULED', 'AWAITING_PAYMENT', 'SUBMITTING'] } },
@@ -694,9 +695,8 @@ export default async function AdminMemberDetailPage(
               <p className="mt-2 text-xs">Saved arrangements, not a live invoice quote. Expired discounts return to regular pricing automatically. Review a new quote before making a billing change.</p>
               {clientPricingHistory.map(change => { const label=(change.quote as {pricingLabel?: string}).pricingLabel;return label ? <p className="mt-2" key={change.id}>{label} · {change.status.replaceAll('_',' ')} · starts {date(change.effectiveAt)}</p> : null; })}
             </details>}
-            {member.status === 'ACTIVE' && !member.email.toLowerCase().endsWith('@rhyze.local') && isApprovedOwner({ ...actor, status: 'ACTIVE' }) && membershipProducts.some(isAdminEightPack) && <AdminClassPackCheckoutForm userId={member.id} clientName={member.name || member.email} action={createAdminPackLinkAction} />}
             {!hasQualifyingMembership && (
-              <AdminMembershipStartForm
+              <AdminMembershipStartForm pack={packOption}
                 userId={member.id}
                 products={membershipProducts.filter(product => product.id !== ADMIN_EIGHT_PACK_ID)}
                 checkoutAction={startAdminMembershipCheckoutAction}
@@ -755,7 +755,7 @@ export default async function AdminMemberDetailPage(
                   {(change.lastError || change.status === 'SUBMITTING') && <AdminMembershipChangeRecovery userId={member.id} quoteId={change.id} action={reconcileMembershipChangeAction} />}
                 </div>)}
                 {membership.billingLockNeedsReview && membership.planChanges.length === 0 && <p className="mt-3 bg-red-50 p-3 text-sm font-bold text-red-800">A previous billing action needs Stripe verification before another billing change. No new charge will be attempted.</p>}
-                {membership.status === 'ACTIVE' && membership.planChanges.length === 0 && <AdminMembershipChangeForm
+                {membership.status === 'ACTIVE' && membership.planChanges.length === 0 && <AdminMembershipChangeForm pack={packOption}
                   userId={member.id} membershipId={membership.id} currentProductId={membership.productId}
                   renewalAt={membership.currentPeriodEnd?.toISOString() || ''} today={dateInputValue(now)}
                   products={membershipProducts.filter(product => product.billingInterval === 'MONTHLY' && product.stripePriceId && product.priceCents > 0)}

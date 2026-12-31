@@ -48,3 +48,57 @@ it('copies the verified link without submitting a second time', async () => {
     true,
   );
 });
+import { AdminMembershipStartForm } from '@/components/admin/AdminMembershipStartForm';
+import { AdminMembershipChangeForm } from '@/components/admin/AdminMembershipChangeForm';
+import { ADMIN_EIGHT_PACK_ID } from '@/lib/domain/memberships/admin-pack-quote';
+it.each([true, false])(
+  'selects a one-time pack inside the existing paid selector (current plan %s)',
+  async (active) => {
+    const pack = {
+      clientName: 'Test Client',
+      action: vi.fn(async (_: FormData) => ({ url: 'https://checkout.stripe.com/example' })),
+    };
+    const products = [{ id: 'vip', name: 'VIP', priceCents: 22200, stripePriceId: 'price_test' }];
+    const recurring = vi.fn();
+    const { container } = render(
+      active ? (
+        <AdminMembershipChangeForm
+          pack={pack}
+          products={products}
+          userId="test"
+          membershipId="existing"
+          currentProductId="vip"
+          today="2026-12-30"
+          renewalAt=""
+          quoteAction={recurring}
+          confirmAction={recurring}
+        />
+      ) : (
+        <AdminMembershipStartForm
+          pack={pack}
+          products={products}
+          userId="test"
+          checkoutAction={recurring}
+          assignmentAction={recurring}
+          minimumEndDate="2027-01-01"
+        />
+      ),
+    );
+    if (active) container.querySelector('details')!.open = true;
+    const select = () => container.querySelector('select[name=productId]')!;
+    expect(container.querySelectorAll('option[value="' + ADMIN_EIGHT_PACK_ID + '"]')).toHaveLength(1);
+    expect(screen.queryByText('Create payment link')).toBeNull();
+    expect(select().textContent).toContain('VIP');
+    fireEvent.change(select(), { target: { value: ADMIN_EIGHT_PACK_ID } });
+    expect(select().textContent).toContain('VIP');
+    fireEvent.change(screen.getByLabelText('Optional discount'), { target: { value: 'percent' } });
+    fireEvent.change(screen.getByLabelText('Discount value'), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText('Discount reason'), { target: { value: 'Special offer' } });
+    expect(screen.getByText('Final one-time payment: $143.20')).toBeTruthy();
+    fireEvent.click(screen.getByText('Create payment link'));
+    await screen.findByText('Copy payment link');
+    expect(pack.action.mock.calls[0][0].get('productId')).toBe(ADMIN_EIGHT_PACK_ID);
+    expect(pack.action.mock.calls[0][0].get('membershipId')).toBeNull();
+    expect(recurring).not.toHaveBeenCalled();
+  },
+);
