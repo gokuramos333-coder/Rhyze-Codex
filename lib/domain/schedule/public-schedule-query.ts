@@ -1,3 +1,4 @@
+import { isComplimentaryClass } from '@/lib/catalog/class-pricing';
 import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { paidEventDisplayCounts } from '@/lib/domain/bookings/paid-event-display';
 import 'server-only';
@@ -103,7 +104,8 @@ export async function loadPublicScheduleSlots(
         ? 'Ignite with Vanessa'
         : occurrenceTitle(occurrence);
 
-    const complimentaryDemo = isBellBodyDemo(occurrence);
+    const complimentaryClass = isComplimentaryClass(occurrence);
+    const complimentaryDemo = complimentaryClass && isBellBodyDemo(occurrence);
     const nativeBooked = occurrence._count.bookings + occurrence.historicalSignupCount;
     const availability = bookingAvailability(nativeBooked + (occurrence.pendingTicketSeats ?? 0), occurrence.capacity, occurrence._count.waitlistEntries);
     return {
@@ -135,7 +137,8 @@ export async function loadPublicScheduleSlots(
       availability,
       waitlist: occurrence._count.waitlistEntries,
       complimentaryDemo,
-      price: complimentaryDemo ? 'Complimentary Demo' : `$${((occurrence.priceCents || 2500) / 100).toFixed(0)}`,
+      complimentaryClass,
+      price: complimentaryDemo ? 'Complimentary Demo' : complimentaryClass ? 'Complimentary Class' : `$${((occurrence.priceCents ?? 2500) / 100).toFixed(0)}`,
       bookingHref: publicScheduleDetailHref({
         occurrenceId: occurrence.id,
         templateSlug: occurrence.template.slug,

@@ -25,6 +25,7 @@ export type PublicCalendarSlot = {
   waitlist: number;
   price: string;
   complimentaryDemo?: boolean;
+  complimentaryClass?: boolean;
   bookingHref: string;
 };
 

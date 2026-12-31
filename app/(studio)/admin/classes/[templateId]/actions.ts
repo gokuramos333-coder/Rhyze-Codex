@@ -17,7 +17,7 @@ export async function updateClassTemplateAction(formData: FormData) {
   const current = await prisma.classTemplate.findUnique({ where: { id }, select: { imageUrl: true, isEvent: true, dropInPriceCents: true } });
   if (!current) redirect('/admin/classes');
   const dropInPriceCents = parseClassPriceCents(formData.get('dropInPrice'));
-  if (dropInPriceCents === null) {
+  if (dropInPriceCents === null || (current.isEvent && dropInPriceCents === 0)) {
     redirect(`/admin/classes/${id}?error=price`);
   }
   const image = formData.get('image');
@@ -32,7 +32,7 @@ export async function updateClassTemplateAction(formData: FormData) {
     }
   }
   const inheritedOccurrences = await prisma.classOccurrence.findMany({
-    where: { templateId: id, status: 'SCHEDULED' },
+    where: { templateId: id, status: 'SCHEDULED', archivedAt: null, startAt: { gt: new Date() } },
     select: { id: true, priceCents: true },
   });
   const occurrenceIdsToSync = inheritedOccurrences
@@ -62,7 +62,7 @@ export async function updateClassTemplateAction(formData: FormData) {
       },
     }),
     prisma.classOccurrence.updateMany({
-      where: { id: { in: occurrenceIdsToSync } },
+      where: { id: { in: occurrenceIdsToSync }, status: 'SCHEDULED', archivedAt: null, startAt: { gt: new Date() } },
       data: { priceCents: dropInPriceCents },
     }),
     prisma.classSeries.updateMany({

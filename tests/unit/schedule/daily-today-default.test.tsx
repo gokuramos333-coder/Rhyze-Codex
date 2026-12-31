@@ -95,7 +95,7 @@ describe('public Daily studio-today default', () => {
 describe('Complimentary Demo on the public schedule', () => {
   it.each(['daily','weekly','monthly'] as const)('shows a clear badge on only the free booking in %s view', (initialView) => {
     const date = '2027-01-04';
-    const demo = { ...slot(date), price: 'Complimentary Demo', complimentaryDemo: true, className: 'Bell Body with Kenzie' };
+    const demo = { ...slot(date), price: 'Complimentary Demo', complimentaryDemo: true, complimentaryClass: true, className: 'Bell Body with Kenzie' };
     const regular = { ...slot(date), id: 'regular', className: 'Paid class' };
     const { container } = render(<WeeklyCalendar slots={[demo, regular]} initialDateKey={date} initialView={initialView} />);
     const badge = screen.getByText('Complimentary Demo');

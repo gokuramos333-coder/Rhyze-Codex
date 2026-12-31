@@ -1,3 +1,4 @@
+import { isComplimentaryClass } from '@/lib/catalog/class-pricing';
 import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { INTRO_ACCOUNT_PREFIX, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
 import { memberBookingAccess } from '@/lib/domain/bookings/member-booking-credits';
@@ -55,8 +56,8 @@ export default async function NewBookingPage(
   const missingWaiver = !activeWaiver || !waiverAcceptance;
 
   const now = new Date();
-  const demo = isBellBodyDemo(occurrence);
-  const offerAccount = !demo && !missingWaiver && !availability.soldOut ? await prisma.creditAccount.findFirst({
+  const freeClass = isComplimentaryClass(occurrence);
+  const offerAccount = !freeClass && !missingWaiver && !availability.soldOut ? await prisma.creditAccount.findFirst({
     where: { userId: user.id, OR: [
       { id: { startsWith: `gift-credit:${occurrence.template.isEvent ? 'EVENT' : 'CLASS'}:sold:` }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } },
       { id: { startsWith: `gift-credit:${occurrence.template.isEvent ? 'EVENT' : 'CLASS'}:milestone:` }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } },
@@ -80,7 +81,7 @@ export default async function NewBookingPage(
       <div className="mt-8 border-t-4 border-rhyze-gold bg-white p-6">
         <p className="font-bold">{memberBookingDateTimeLabel(occurrence)} · {occurrenceInstructorName(occurrence)}{occurrence.isSubstitute && <span className="ml-2 font-bold text-red-700">Substitute</span>}</p>
         <p className="mt-2 text-sm text-rhyze-black/55">{occurrence.room?.name || 'Room TBA'} · {occurrence.capacity} spots</p>
-        {demo && <p className="mt-3 font-bold">Complimentary Demo · No payment or class credit required.</p>}
+         {freeClass && <p className="mt-3 font-bold">{isBellBodyDemo(occurrence) ? 'Complimentary Demo' : 'Complimentary Class'} · No payment or class credit required.</p>}
         {availability.soldOut && <div className="mt-4 border-l-4 border-rhyze-gold bg-rhyze-gold/10 p-4"><p className="font-black">{availability.label}</p><p className="mt-2 text-sm">Up to 5 people can wait. Joining is free and uses no credit. If a place opens before the start, everyone on the list receives an email with a booking link. Places are first come, first served; you must complete booking and are not automatically booked or charged.</p></div>}
         {isMemberClassEvent(occurrence.template) && <p className="mt-4 border-l-4 border-rhyze-orange bg-rhyze-orange/10 p-3 text-sm font-bold text-rhyze-black/65">{MEMBER_CLASS_EVENT_COPY}</p>}
         {occurrence.template.isEvent && !specialEvent && isNovember2026EventDate(occurrence.startAt) && (

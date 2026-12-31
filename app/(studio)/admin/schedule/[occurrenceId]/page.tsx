@@ -53,12 +53,14 @@ export default async function ManageOccurrencePage(
           <input
             name="dropInPrice"
             type="number"
-            min="1"
+            min={item.template.isEvent ? "1" : "0"}
+            required
             step="0.01"
             defaultValue={((item.priceCents ?? item.template.dropInPriceCents ?? 2500) / 100).toFixed(2)}
             className="min-h-12 border px-3"
           />
         </Label>
+        {!item.template.isEvent && <p className="text-sm font-bold">Enter $0 for a complimentary class. No payment or credit required.</p>}
         <Label text="Public notes"><textarea name="publicNotes" defaultValue={item.publicNotes || ''} className="border p-3"/></Label>
         <Label text="Internal notes"><textarea name="internalNotes" defaultValue={item.internalNotes || ''} className="border p-3"/></Label>
         <Label text="Instructor payment method">

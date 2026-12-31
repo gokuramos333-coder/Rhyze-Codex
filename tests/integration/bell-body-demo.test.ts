@@ -10,6 +10,7 @@ vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Error(url); } }));
 // Any accidental financial operation must fail this read/write-isolated test.
 vi.mock('@/lib/payments/attendance-fee', () => ({ chargeAttendanceFee: () => { throw Error('Unexpected charge'); }, refundAttendanceFee: () => { throw Error('Unexpected refund'); } }));
+import { classTicketOffer } from '@/lib/payments/class-ticket-checkout';
 import { isBellBodyDemo, bellBodyDemoIds } from '@/lib/domain/schedule/bell-body-demo';
 import { occurrenceTitle } from '@/lib/domain/schedule/occurrence-management';
 import { bookOccurrenceAction } from '@/app/(portal)/member/bookings/actions';
@@ -51,20 +52,21 @@ describe.skipIf(!url)('January Bell Body bookings in PostgreSQL', () => {
     vi.setSystemTime(new Date('2027-01-02T15:00:00Z'));
     try {
       const account = await db.creditAccount.create({data:{userId:userIds[1],label:'Class credit',validFrom:new Date('2026-12-01'),entries:{create:{type:'GRANT',quantity:1,reason:'Fixture'}}}});
-      for (const [index,id] of [...bellBodyDemoIds, prefix].entries()) {
-        const startAt = new Date(['2027-01-04T22:10Z','2027-01-05T14:00Z','2027-01-12T14:00Z'][index]);
-        const o=await db.classOccurrence.create({data:{id,templateId,instructorId:userIds[2],startAt,endAt:new Date(+startAt+3000000),capacity:3,priceCents:2500},include:{template:true}});
+      for (const [index,id] of [...bellBodyDemoIds, prefix, prefix+'free'].entries()) {
+        const startAt = new Date(['2027-01-04T22:10Z','2027-01-05T14:00Z','2027-01-12T14:00Z','2027-01-14T14:00Z'][index]);
+        const o=await db.classOccurrence.create({data:{id,templateId,instructorId:userIds[2],startAt,endAt:new Date(+startAt+3000000),capacity:3,priceCents:index===2?2500:0},include:{template:true}});
         expect(isBellBodyDemo(o)).toBe(index<2);
         expect(isBellBodyDemo({...o,startAt:new Date(+startAt+60000)})).toBe(false);
         expect(isBellBodyDemo({...o,instructorId:userIds[0]})).toBe(false);
+        if(index!==2) await expect(classTicketOffer(db,id)).rejects.toMatchObject({code:'unavailable'});
         if (index<2) expect(occurrenceTitle(o)).toBe('Bell Body with Kenzie');
-        for(const userId of userIds.slice(0,index<2?2:1)){
+        for(const userId of userIds.slice(0,index!==2?2:1)){
           state.actor.id=userId;
           const f=new FormData(); f.set('occurrenceId',id);
           if(userId===userIds[1]) f.set('creditAccountId',account.id);
-          await expect(bookOccurrenceAction(f)).rejects.toThrow('/member/bookings?result='+(index<2?'confirmed':'access'));
+          await expect(bookOccurrenceAction(f)).rejects.toThrow('/member/bookings?result='+(index!==2?'confirmed':'access'));
           const booking=await db.booking.findUnique({where:{occurrenceId_userId:{occurrenceId:id,userId}}});
-          if(index<2) expect(booking?.policySnapshot).toMatchObject({creditAccountId:null,accessType:'COMPLIMENTARY',bellBodyDemo:true});
+          if(index!==2) expect(booking?.policySnapshot).toMatchObject({creditAccountId:null,accessType:'COMPLIMENTARY',complimentaryClass:true,bellBodyDemo:index<2});
           else expect(booking).toBeNull();
         }
       }

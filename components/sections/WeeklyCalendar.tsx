@@ -68,10 +68,10 @@ function formatClassCount(count: number) {
   return `${count} ${count === 1 ? 'class' : 'classes'}`;
 }
 
-function ComplimentaryDemoBadge() {
+function ComplimentaryBadge({ slot }: { slot: PublicCalendarSlot }) {
   return (
     <span className="inline-block max-w-full rounded-md bg-rhyze-gold px-2 py-1 text-center text-[0.65rem] font-black uppercase leading-tight tracking-wide text-rhyze-black">
-      Complimentary Demo
+      {slot.complimentaryDemo ? 'Complimentary Demo' : 'Complimentary Class'}
     </span>
   );
 }
@@ -335,7 +335,7 @@ export function WeeklyCalendar({
                             </span>
                             <span className="mt-1 block text-xs font-black">{slot.timeLabel}</span>
                             <span className="mt-1 block break-words text-sm font-bold leading-tight">{slot.className}</span>
-                            {slot.complimentaryDemo && <span className="mt-2 block"><ComplimentaryDemoBadge /></span>}
+                            {slot.complimentaryClass && <span className="mt-2 block"><ComplimentaryBadge slot={slot} /></span>}
                             {past && <span className="mt-2 block text-[0.65rem] font-bold text-rhyze-cream/60">Past {slot.isEvent ? 'event' : 'class'} · Booking not available</span>}
                           </>;
                           const className = cn('block rounded-lg border p-2 text-rhyze-cream', slot.isEvent ? 'border-rhyze-coral/70 bg-rhyze-coral/20' : 'border-white/15 bg-rhyze-charcoal/75');
@@ -403,7 +403,7 @@ function CustomerScheduleCard({
             {slot.templateSlug && <NewProgramBadge slug={slot.templateSlug} />}
           </div>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm font-semibold text-rhyze-cream/70">
-            <span>{[slot.instructor, ...(compact ? [slot.duration] : []), ...(slot.complimentaryDemo ? [] : [slot.price])].join(' · ')}</span>
+            <span>{[slot.instructor, ...(compact ? [slot.duration] : []), ...(slot.complimentaryClass ? [] : [slot.price])].join(' · ')}</span>
             {slot.isSubstitute && (
               <span className="rounded-sm bg-rhyze-coral px-1.5 py-0.5 text-[0.55rem] font-black uppercase tracking-widest text-white">
                 SUB
@@ -419,7 +419,7 @@ function CustomerScheduleCard({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 md:flex-col md:items-stretch">
-        {slot.complimentaryDemo && <ComplimentaryDemoBadge />}
+        {slot.complimentaryClass && <ComplimentaryBadge slot={slot} />}
         {past ? (
           <span className="text-xs font-bold text-rhyze-cream/60">Past {slot.isEvent ? 'event' : 'class'} · Booking not available</span>
         ) : full && slot.waitlist >= WAITLIST_CAPACITY ? (
@@ -434,7 +434,7 @@ function CustomerScheduleCard({
               'focus-ring inline-flex items-center justify-center rounded-lg bg-rhyze-gradient font-black uppercase tracking-wider text-rhyze-black transition hover:shadow-glow',
               compact ? 'w-full px-3 py-3 text-[0.7rem] md:w-auto md:py-2' : 'px-5 py-3 text-sm',
             )}
-          >{full ? 'JOIN WAITLIST' : slot.complimentaryDemo ? 'BOOK FOR FREE' : 'BOOK'}</Link>
+          >{full ? 'JOIN WAITLIST' : slot.complimentaryClass ? 'BOOK FOR FREE' : 'BOOK'}</Link>
         )}
       </div>
     </article>

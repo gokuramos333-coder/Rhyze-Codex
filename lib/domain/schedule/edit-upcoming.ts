@@ -80,7 +80,7 @@ export async function editUpcomingClasses(
         patch.capacity > 1000)) ||
     (patch.priceCents !== undefined &&
       (!Number.isInteger(patch.priceCents) ||
-        patch.priceCents < 100 ||
+        (patch.priceCents !== 0 && patch.priceCents < 100) ||
         patch.priceCents > 1000000)) ||
     (patch.durationMinutes !== undefined &&
       (!Number.isInteger(patch.durationMinutes) ||
@@ -100,13 +100,13 @@ export async function editUpcomingClasses(
       const rows = await tx.classOccurrence.findMany({
         where: { id: { in: ids }, templateId: input.templateId },
         include: {
-          template: { select: { name: true } },
+          template: { select: { name: true, isEvent: true } },
           _count: {
             select: { bookings: { where: confirmedRosterBookingWhere() } },
           },
         },
       });
-      if (rows.length !== ids.length)
+      if (rows.length !== ids.length || (patch.priceCents === 0 && rows.some(r => r.template.isEvent)))
         throw new UpcomingClassEditError('invalid');
       if (
         rows.some(
@@ -175,7 +175,7 @@ export async function editUpcomingClasses(
         const template = await tx.classTemplate.findUnique({
           where: { id: input.templateId },
         });
-        if (!template || !template.isActive || template.archivedAt)
+        if (!template || !template.isActive || template.archivedAt || (template.isEvent && patch.priceCents === 0))
           throw new UpcomingClassEditError('invalid');
         const source =
           rows.find((r) => r.id === input.sourceId) ||

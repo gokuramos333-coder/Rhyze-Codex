@@ -37,6 +37,16 @@ const props = {
 afterEach(cleanup);
 const data = () => new FormData(screen.getByRole('form') as HTMLFormElement);
 describe('one-page monthly class editor', () => {
+  it('lets an admin set only the chosen date to zero without moving the class', () => {
+    render(<UpcomingClassEditor {...props} />);
+    const price = screen.getByRole('spinbutton', { name: /Price/ });
+    fireEvent.change(price, { target: { value: '0' } });
+    expect(price).toBeValid();
+    expect(data().get('price')).toBe('0');
+    expect(data().get('changePrice')).toBe('on');
+    expect(data().getAll('occurrenceId')).toEqual(['today']);
+    expect(data().has('start:today')).toBe(false);
+  });
   it('shows editable details and current month; only dirty fields are submitted as changes', () => {
     render(<UpcomingClassEditor {...props} />);
     expect(screen.getByLabelText('Month')).toHaveValue('2026-11');

@@ -1,3 +1,4 @@
+import { isComplimentaryClass } from '@/lib/catalog/class-pricing';
 import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { giftCreditAllowsOccurrence } from '@/lib/domain/credits/gift-credit';
 import { bookableCreditStart, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
@@ -142,8 +143,10 @@ export default async function BookingPage(
         })
       : Promise.resolve([]),
   ]);
-  const demo = isBellBodyDemo(occurrence);
-  const expiry = !demo && currentUser ? await legacyTrialExpiry(prisma, currentUser.id, now, currentUser.memberships, creditAccounts, occurrence?.startAt ?? now) : null;
+  const freeClass = !!occurrence && isComplimentaryClass(occurrence);
+  const demo = freeClass && isBellBodyDemo(occurrence);
+  const freeLabel = demo ? 'Complimentary Demo' : 'Complimentary Class';
+  const expiry = !freeClass && currentUser ? await legacyTrialExpiry(prisma, currentUser.id, now, currentUser.memberships, creditAccounts, occurrence?.startAt ?? now) : null;
   const activeMembership = currentUser?.memberships.find(m => !expiry?.memberships.has(m.id) &&
     ['ACTIVE', 'TRIALING'].includes(m.status) && (!m.currentPeriodEnd || m.currentPeriodEnd > now));
   const memberClassEvent = isMemberClassEvent({ slug: params.slug, isEvent: occurrence?.template.isEvent ?? false });
@@ -253,7 +256,7 @@ export default async function BookingPage(
     ? paidCounts.get(occurrence.id) ?? (occurrence._count.bookings + occurrence.historicalSignupCount)
     : 0;
   const soldOut = Boolean(availability?.soldOut);
-  const effectiveBookingHref = (soldOut || demo) && occurrence
+  const effectiveBookingHref = (soldOut || freeClass) && occurrence
     ? session?.user
       ? memberBookingDestination
       : `/sign-in?callbackUrl=${encodeURIComponent(memberBookingDestination)}`
@@ -337,7 +340,7 @@ export default async function BookingPage(
                 Class Details
               </h2>
               <p className="mt-3 text-base leading-relaxed text-rhyze-cream/75">
-                {demo ? 'Join Kenzie for a free Bell Body demo. No membership, class credit or payment required.' : occurrence?.publicNotes || cls.description}
+                {freeClass ? (demo ? 'Join Kenzie for a free Bell Body demo. No membership, class credit or payment required.' : 'This class is free. No membership, class credit or payment required.') : occurrence?.publicNotes || cls.description}
               </p>
           </div>
 
@@ -347,7 +350,7 @@ export default async function BookingPage(
                   What To Expect
                 </h2>
                 <ul className="space-y-3 text-sm leading-relaxed text-rhyze-cream/75">
-                  {(demo ? ['Sign in or create a free account and complete the waiver to reserve your spot.'] : cls.whatToExpect).map((item) => (
+                  {(freeClass ? ['Sign in or create a free account and complete the waiver to reserve your spot.'] : cls.whatToExpect).map((item) => (
                     <li key={item} className="flex gap-2">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-rhyze-gold" />
                       <span>{item}</span>
@@ -391,9 +394,9 @@ export default async function BookingPage(
                   </p>
                   <p className="flex items-center gap-2">
                     <Tag className="h-4 w-4 text-rhyze-gold" aria-hidden />
-                    {demo ? 'Complimentary Demo' : '$' + ((occurrence.priceCents || 2500) / 100).toFixed(0)}
+                    {freeClass ? freeLabel : '$' + ((occurrence.priceCents ?? 2500) / 100).toFixed(0)}
                   </p>
-                  {!demo && isWeekly && !memberClassEvent && (
+                  {!freeClass && isWeekly && !memberClassEvent && (
                     <p className="flex items-center gap-2 font-semibold text-rhyze-gold">
                       <Calendar className="h-4 w-4" aria-hidden />
                       Weekly recurring class
@@ -447,9 +450,9 @@ export default async function BookingPage(
           </div>
         </div>
 
-        {demo ? (
+        {freeClass ? (
           <aside className="h-fit rounded-3xl border border-rhyze-gold bg-rhyze-charcoal p-6">
-            <h2 className="font-display text-4xl text-rhyze-gold">Complimentary Demo</h2>
+            <h2 className="font-display text-4xl text-rhyze-gold">{freeLabel}</h2>
             <p className="mt-3 text-white">Free to everyone. No class credit will be used.</p>
             {soldOut && availability?.waitlistFull ? <p>Waiting list full</p> : (
               <Link className="mt-5 block rounded-xl bg-rhyze-gold p-4 text-center font-bold text-black" href={effectiveBookingHref}>

@@ -10,9 +10,11 @@ describe('class pricing', () => {
     expect(parseClassPriceCents('31.50')).toBe(3150);
   });
 
-  it('rejects empty, zero, negative, and invalid prices', () => {
+  it('accepts explicit zero but rejects blank, malformed, fractional-cent and negative prices', () => {
     expect(parseClassPriceCents('')).toBeNull();
-    expect(parseClassPriceCents('0')).toBeNull();
+    expect(parseClassPriceCents('0')).toBe(0);
+    expect(parseClassPriceCents('0.00')).toBe(0);
+    for (const input of [null, undefined, false, ' ', '0.001', '0x0', '0e5']) expect(parseClassPriceCents(input)).toBeNull();
     expect(parseClassPriceCents('-5')).toBeNull();
     expect(parseClassPriceCents('not-a-price')).toBeNull();
   });

@@ -1,5 +1,5 @@
 'use server';
-import { bellBodyDemoIds } from '@/lib/domain/schedule/bell-body-demo';
+import { complimentaryBooking, isComplimentaryClass } from '@/lib/catalog/class-pricing';
 import { specialEventIdentity } from '@/lib/payments/black-friday-new-friend';
 import { confirmAttendanceService } from '@/lib/payments/refund-review';
 import { transferCreditAccountsInclude } from '@/lib/domain/transfers/transfer-credit-accounts';
@@ -35,7 +35,7 @@ export async function rescheduleMemberBookingAction(formData: FormData) {
       occurrence: { include: { template: true } },
     },
   });
-  if (!booking || bellBodyDemoIds.includes(booking.occurrenceId) || bellBodyDemoIds.includes(destinationId)) redirect('/member/bookings');
+  if (!booking || complimentaryBooking(booking.policySnapshot) || isComplimentaryClass(booking.occurrence)) redirect('/member/bookings');
 
   const reservation = await prisma.creditLedgerEntry.findFirst({
     where: { bookingId: booking.id, type: 'RESERVE' },
@@ -71,7 +71,7 @@ export async function rescheduleMemberBookingAction(formData: FormData) {
     },
     include: { template: true },
   });
-  if (!requestedDestination) redirect('/member/bookings?result=reschedule-destination');
+  if (!requestedDestination || isComplimentaryClass(requestedDestination)) redirect('/member/bookings?result=reschedule-destination');
   if (!await currentTransferEntitlementAllowed(prisma, { accessType, creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id, user: booking.user, sourceIsEvent: booking.occurrence.template.isEvent,
     destinationIsEvent: requestedDestination.template.isEvent, destinationStartsAt: requestedDestination.startAt, now: new Date() })) {
     redirect('/member/bookings?result=reschedule-destination');
@@ -142,7 +142,7 @@ export async function rescheduleMemberBookingAction(formData: FormData) {
       },
       include: { template: true },
     });
-    if (!destination) return false;
+    if (!destination || isComplimentaryClass(destination)) return false;
     const currentUser = await tx.user.findUnique({ where: { id: user.id }, include: { instructorProfile: true, creditAccounts: transferCreditAccountsInclude, memberships: { include: vipEntitlementInclude } } });
     if (!currentUser || !await currentTransferEntitlementAllowed(tx, {
       creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,

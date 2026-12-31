@@ -329,10 +329,10 @@ export default async function AdminClassesPage(
         <Input name="defaultCapacity" label="Default capacity" type="number" value="25" />
         <Input
           name="dropInPrice"
-          label="Single-class price"
+          label="Single-class price ($0 makes it complimentary)"
           type="number"
           value="25"
-          min="1"
+          min="0"
           step="0.01"
         />
         <Input name="startAt" label="First class date and time" type="datetime-local" />

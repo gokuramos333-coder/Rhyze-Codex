@@ -96,7 +96,7 @@ export async function createClassTemplateAction(
     !description ||
     durationMinutes < 15 ||
     defaultCapacity < 1 ||
-    dropInPriceCents === null ||
+    dropInPriceCents === null || (isEvent && dropInPriceCents === 0) ||
     (!isEvent && (!instructorId || !startLocal))
   ) {
     redirect('/admin/classes?error=invalid');

@@ -112,6 +112,7 @@ export default async function EditTemplatePage({
           }))}
       />
       <UpcomingClassEditor
+        isEvent={item.isEvent}
         templateId={item.id}
         weekEnd={week.end.toISOString()}
         nowLabel={format(now)}
@@ -193,8 +194,8 @@ export default async function EditTemplatePage({
             name="dropInPrice"
             label="Drop-in price"
             type="number"
-            value={String((item.dropInPriceCents || 2500) / 100)}
-            min="1"
+            value={String((item.dropInPriceCents ?? 2500) / 100)}
+            min={item.isEvent ? "1" : "0"}
             step="0.01"
           />
           <label className="grid gap-2">

@@ -1,4 +1,5 @@
 'use server';
+import { isComplimentaryClass } from '@/lib/catalog/class-pricing';
 import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { authorizeNativeEventAdmission } from '@/lib/payments/special-event-credit';
 import { specialEventOfferMatches, specialEventIdentity } from '@/lib/payments/black-friday-new-friend';
@@ -89,8 +90,8 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
       include: { instructorProfile: true, memberships: { include: vipRenewalEntitlementInclude } },
     });
     if (!currentUser || currentUser.status !== 'ACTIVE') return 'access';
-    const demo = isBellBodyDemo(occurrence);
-    const complimentaryAccess = demo || !requestedAccountId && instructorStandardClassAccess({ user: currentUser, isEvent: occurrence.template.isEvent });
+    const freeClass = isComplimentaryClass(occurrence);
+    const complimentaryAccess = freeClass || !requestedAccountId && instructorStandardClassAccess({ user: currentUser, isEvent: occurrence.template.isEvent });
 
     const activeWaiver = await tx.waiverVersion.findFirst({
       where: { isActive: true, requiresSign: true },
@@ -178,12 +179,12 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
       return 'waitlist';
     }
 
-    const { eligible, trial, trialAccess } = demo ? { eligible: [], trial: null, trialAccess: null } : await memberBookingAccess(tx, user.id, occurrence, now, currentUser.memberships, Boolean(specialEvent));
+    const { eligible, trial, trialAccess } = freeClass ? { eligible: [], trial: null, trialAccess: null } : await memberBookingAccess(tx, user.id, occurrence, now, currentUser.memberships, Boolean(specialEvent));
     if (trial && trialAccess && !trialAccess.allowed && trialAccess.reason === 'expired') {
       await tx.membership.update({ where: { id: trial.id }, data: { status: 'EXPIRED' } });
     }
     const account = requestedAccountId ? eligible.find(a => a.id === requestedAccountId) : eligible[0];
-    if (!demo && requestedAccountId && !account) return 'access';
+    if (!freeClass && requestedAccountId && !account) return 'access';
     if (!account && !complimentaryAccess && (!trialAccess || !trialAccess.allowed)) {
       if (trialAccess?.reason === 'not-open') return 'trial-not-open';
       if (trialAccess?.reason === 'event-excluded') return 'trial-event';
@@ -214,7 +215,7 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
         occurrenceId,
         userId: user.id,
         policySnapshot: bookingPolicySnapshotWithAccess({
-          currentSnapshot: { ...(demo ? { bellBodyDemo: true } : {}), ...previousSnapshot, ...(recovery ? { vipRenewalRecovery: { releasedAt: release!.cancelledAt, bookedAt: now.toISOString(), creditAccountId: account!.id } } : {}), ...(renewalReservation ? { vipRenewalReservation: renewalReservation } : {}), creditAccountId: complimentaryAccess ? null : account?.id ?? null, ...(!complimentaryAccess ? classTicketPolicySnapshot(account?.sourcePurchase?.policyAcceptance) : {}) },
+          currentSnapshot: { ...(freeClass ? { complimentaryClass: true, bellBodyDemo: isBellBodyDemo(occurrence) } : {}), ...previousSnapshot, ...(recovery ? { vipRenewalRecovery: { releasedAt: release!.cancelledAt, bookedAt: now.toISOString(), creditAccountId: account!.id } } : {}), ...(renewalReservation ? { vipRenewalReservation: renewalReservation } : {}), creditAccountId: complimentaryAccess ? null : account?.id ?? null, ...(!complimentaryAccess ? classTicketPolicySnapshot(account?.sourcePurchase?.policyAcceptance) : {}) },
           accessType,
           accessProductKind,
         }),

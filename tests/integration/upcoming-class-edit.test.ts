@@ -96,6 +96,17 @@ describe.skipIf(!url)(
       }
       await db.$disconnect();
     });
+    it('makes just the selected class free, leaves other dates paid and rejects a free event', async () => {
+      const f = await fixture();
+      const save = (date:string) => editUpcomingClasses(db, {
+        actorId:prefix, templateId:f.templateId, selected:f.selected([date]), patch:{priceCents:0},
+      },clock);
+      expect(await save('today')).toBe(1);
+      const rows=await db.classOccurrence.findMany({where:{templateId:f.templateId}});
+      for(const row of rows) expect(row.priceCents).toBe(row.id===f.templateId+'today'?0:2500);
+      await db.classTemplate.update({where:{id:f.templateId},data:{isEvent:true}});
+      await expect(save('future')).rejects.toMatchObject({code:'invalid'});
+    });
     it('renames only selected future dates; preserves exact instants, history, tags and unselected dates', async () => {
       const f = await fixture();
       expect(

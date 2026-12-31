@@ -63,6 +63,7 @@ const flags: Record<keyof Details, string> = {
   imageUrl: 'Image',
 };
 export function UpcomingClassEditor({
+  isEvent = false,
   templateId,
   dates,
   nowLabel,
@@ -70,6 +71,7 @@ export function UpcomingClassEditor({
   defaults,
   nowLocal,
 }: {
+  isEvent?: boolean;
   templateId: string;
   dates: EditableClassDate[];
   weekEnd?: string;
@@ -264,7 +266,7 @@ export function UpcomingClassEditor({
               [
                 ['durationMinutes', 'Duration (minutes)', 5, 480, 1],
                 ['capacity', 'Maximum guests', 1, 1000, 1],
-                ['price', 'Price ($)', 1, 10000, 0.01],
+                ['price', 'Price ($)', isEvent ? 1 : 0, 10000, 0.01],
               ] as const
             ).map(([key, title, min, max, step]) => (
               <label key={key} className="grid gap-2 font-bold">
@@ -280,6 +282,9 @@ export function UpcomingClassEditor({
                   value={details[key]}
                   onChange={(e) => change(key, e.target.value)}
                 />
+                {key === 'price' && !isEvent && (
+                  <span className="text-sm font-semibold">Enter $0 to make the selected dates complimentary. No payment or credit required.</span>
+                )}
               </label>
             ))}
             <label className="grid gap-2 font-bold">

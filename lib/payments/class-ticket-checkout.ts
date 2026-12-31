@@ -1,4 +1,3 @@
-import { bellBodyDemoIds } from '@/lib/domain/schedule/bell-body-demo';
 import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import type Stripe from 'stripe';
@@ -15,7 +14,7 @@ export async function classTicketOffer(db: Db, occurrenceId: string, now = new D
     db.classOccurrence.findUnique({ where: { id: occurrenceId }, include: { template: true } }),
     db.product.findFirst({ where: { kind: 'DROP_IN', billingInterval: 'ONE_TIME', isActive: true, isPublic: true, includedCredits: 1, isUnlimited: false }, orderBy: { displayOrder: 'asc' } }),
   ]);
-  if (!occurrence || bellBodyDemoIds.includes(occurrenceId) || occurrence.template.isEvent || occurrence.template.isActive === false || occurrence.status !== 'SCHEDULED' || occurrence.startAt <= now ||
+  if (!occurrence || occurrence.template.isEvent || occurrence.template.isActive === false || occurrence.status !== 'SCHEDULED' || occurrence.startAt <= now ||
       !product || !Number.isSafeInteger(occurrence.priceCents) || !occurrence.priceCents || occurrence.priceCents <= 0 || occurrence.priceCents === product.priceCents) {
     throw new ClassTicketCheckoutError('unavailable', 'This class does not have an available occurrence-specific ticket.');
   }
@@ -26,7 +25,6 @@ export function classTicketPurchaseId(userId: string, occurrenceId: string) {
 }
 
 export async function startClassTicketCheckout(db: PrismaClient, stripe: Stripe, input: { userId: string; occurrenceId: string; origin: string }, now = new Date()) {
-  if (bellBodyDemoIds.includes(input.occurrenceId)) throw new ClassTicketCheckoutError('unavailable', 'This demo does not need a ticket.');
   const purchaseId = classTicketPurchaseId(input.userId, input.occurrenceId);
   const origin = input.origin.replace(/\/$/, '');
   const successUrl = (sessionId: string) => `${origin}/api/checkout/membership/success?session_id=${encodeURIComponent(sessionId)}`;
@@ -42,6 +40,8 @@ export async function startClassTicketCheckout(db: PrismaClient, stripe: Stripe,
       const stored = policy?.classTicketCheckout as Attempt | undefined;
       if (!stored?.parameters || !Number.isInteger(stored.attempt)) throw new ClassTicketCheckoutError('review', 'The pending payment needs studio review.');
       if (!expiredSessionId || existing.stripeCheckoutSessionId !== expiredSessionId) {
+        const currentPrice = await tx.classOccurrence.findUnique({where:{id:input.occurrenceId},select:{priceCents:true}});
+        if (currentPrice?.priceCents === 0) throw new ClassTicketCheckoutError('unavailable', 'This class is complimentary.');
         if (!existing.stripeCheckoutSessionId && now.getTime() - new Date(stored.preparedAt).getTime() >= 23 * 60 * 60 * 1000) throw new ClassTicketCheckoutError('review', 'An older payment attempt needs studio review before retrying.');
         return { paid: false as const, sessionId: existing.stripeCheckoutSessionId, checkout: stored };
       }

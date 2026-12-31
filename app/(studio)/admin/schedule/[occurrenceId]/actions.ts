@@ -151,7 +151,7 @@ export async function updateOccurrenceAction(formData: FormData) {
     const instructorPayMethod = normalizeInstructorPayMethod(formData.get('instructorPayMethod'));
     const instructorPayCents = parseDollarCents(formData.get('instructorPayAmount'));
     const priceCents = parseClassPriceCents(formData.get('dropInPrice'));
-    if (priceCents === null) {
+    if (priceCents === null || (priceCents === 0 && current.template.isEvent)) {
       redirect(`/admin/schedule/${id}?error=price`);
     }
     // Older forms omit the field: retain this occurrence's duration, including overrides.

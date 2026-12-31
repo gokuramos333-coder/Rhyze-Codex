@@ -1,5 +1,5 @@
 'use server';
-import { bellBodyDemoIds } from '@/lib/domain/schedule/bell-body-demo';
+import { complimentaryBooking, isComplimentaryClass } from '@/lib/catalog/class-pricing';
 import { specialEventIdentity } from '@/lib/payments/black-friday-new-friend';
 import { confirmAttendanceService } from '@/lib/payments/refund-review';
 import { renewalFunding } from '@/lib/domain/bookings/vip-renewal-reservation';
@@ -39,7 +39,7 @@ export async function transferBookingAction(formData: FormData) {
       occurrence: { include: { template: true } },
     },
   });
-  if (!booking || bellBodyDemoIds.includes(booking.occurrenceId) || bellBodyDemoIds.includes(destinationId) || booking.status !== 'CONFIRMED' || booking.occurrence.instructorId !== instructor.id) {
+  if (!booking || complimentaryBooking(booking.policySnapshot) || isComplimentaryClass(booking.occurrence) || booking.status !== 'CONFIRMED' || booking.occurrence.instructorId !== instructor.id) {
     redirect(`/instructor/classes/${formData.get('occurrenceId')}/roster`);
   }
   const reservation = await prisma.creditLedgerEntry.findFirst({
@@ -84,7 +84,7 @@ export async function transferBookingAction(formData: FormData) {
     },
     include: { template: true },
   });
-  if (!requestedDestination) {
+  if (!requestedDestination || isComplimentaryClass(requestedDestination)) {
     redirect(`/instructor/classes/${booking.occurrenceId}/transfers?booking=${booking.id}&error=destination`);
   }
   if (!await currentTransferEntitlementAllowed(prisma, { accessType, creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id, user: booking.user, sourceIsEvent: booking.occurrence.template.isEvent,
@@ -167,7 +167,7 @@ export async function transferBookingAction(formData: FormData) {
       where: { id: destinationId, status: 'SCHEDULED' },
       include: { template: true },
     });
-    if (!destination || destination.startAt > new Date(booking.occurrence.startAt.getTime() + 14 * 24 * 60 * 60_000) || destination.startAt < new Date()) return false;
+    if (!destination || isComplimentaryClass(destination) || destination.startAt > new Date(booking.occurrence.startAt.getTime() + 14 * 24 * 60 * 60_000) || destination.startAt < new Date()) return false;
     const currentUser = await tx.user.findUnique({ where: { id: booking.userId }, include: { instructorProfile: true, creditAccounts: transferCreditAccountsInclude, memberships: { include: vipEntitlementInclude } } });
     if (!currentUser || !await currentTransferEntitlementAllowed(tx, {
       creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,

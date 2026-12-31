@@ -1,4 +1,5 @@
 'use server';
+import { isComplimentaryClass } from '@/lib/catalog/class-pricing';
 import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { authorizeNativeEventAdmission, singleEventCreditCovers } from '@/lib/payments/special-event-credit';
 import { specialEventIdentity, specialEventOfferMatches } from '@/lib/payments/black-friday-new-friend';
@@ -95,8 +96,8 @@ export async function addMemberToClassAction(formData: FormData) {
       (['OWNER', 'ADMIN', 'MANAGER'].includes(member.role) && member.instructorProfile?.isActive)
     )) return 'member-not-found';
     const now = new Date();
-    const demo = isBellBodyDemo(occurrence);
-    const complimentaryAccess = demo || instructorStandardClassAccess({ user: member, isEvent: occurrence.template.isEvent });
+    const freeClass = isComplimentaryClass(occurrence);
+    const complimentaryAccess = freeClass || instructorStandardClassAccess({ user: member, isEvent: occurrence.template.isEvent });
 
     const existing = await tx.booking.findUnique({
       where: { occurrenceId_userId: { occurrenceId, userId: member.id } },
@@ -146,9 +147,9 @@ export async function addMemberToClassAction(formData: FormData) {
       orderBy: { createdAt: 'asc' },
     });
     const expiry = await legacyTrialExpiry(tx, member.id, now, member.memberships, accounts, occurrence.startAt);
-    const trial = !demo && accounts.some(account => currentCreditProduct(account)?.kind === 'INTRO_TRIAL')
+    const trial = !freeClass && accounts.some(account => currentCreditProduct(account)?.kind === 'INTRO_TRIAL')
       ? await memberTrialForBooking(tx, member.id, occurrence, now, expiry) : null;
-    const creditAccount = demo ? undefined : prioritizeMemberEventCredits(accounts, occurrence.template).find((account) => {
+    const creditAccount = freeClass ? undefined : prioritizeMemberEventCredits(accounts, occurrence.template).find((account) => {
       if (expiry.creditAccounts.has(account.id)) return false;
       if (decemberOffer && !singleEventCreditCovers(account, now, occurrence.startAt)) return false;
       const productKind = currentCreditProduct(account)?.kind ?? null;
@@ -202,7 +203,7 @@ export async function addMemberToClassAction(formData: FormData) {
       ? vipRenewalReservation({ account: creditAccount, memberships: member.memberships, now, occurrenceStartsAt: occurrence.startAt, isEvent: occurrence.template.isEvent })
       : null;
     const policySnapshot = bookingPolicySnapshotWithAccess({
-      currentSnapshot: { ...(demo ? { bellBodyDemo: true } : {}), ...(renewal ? { vipRenewalReservation: renewal } : {}), creditAccountId: complimentaryAccess ? null : creditAccount?.id ?? null, ...(!complimentaryAccess ? classTicketPolicySnapshot(creditAccount?.sourcePurchase?.policyAcceptance) : {}) },
+      currentSnapshot: { ...(freeClass ? { complimentaryClass: true, bellBodyDemo: isBellBodyDemo(occurrence) } : {}), ...(renewal ? { vipRenewalReservation: renewal } : {}), creditAccountId: complimentaryAccess ? null : creditAccount?.id ?? null, ...(!complimentaryAccess ? classTicketPolicySnapshot(creditAccount?.sourcePurchase?.policyAcceptance) : {}) },
       accessType: (complimentaryAccess || isOwnerUnlimitedAccess(creditAccount)) ? 'COMPLIMENTARY' : isTwoWeekAccount(creditAccount) ? 'TWO_WEEK_INTRO' : accessTypeForProductKind(accessProductKind),
       accessProductKind,
     });
@@ -235,7 +236,7 @@ export async function addMemberToClassAction(formData: FormData) {
         action: 'booking.admin-add-member',
         entityType: 'ClassOccurrence',
         entityId: occurrenceId,
-        after: { memberId: member.id, memberEmail: member.email, creditAccountId: complimentaryAccess ? null : creditAccount?.id, complimentaryInstructor: !demo && complimentaryAccess, bellBodyDemo: demo },
+        after: { memberId: member.id, memberEmail: member.email, creditAccountId: complimentaryAccess ? null : creditAccount?.id, complimentaryInstructor: !freeClass && complimentaryAccess, complimentaryClass: freeClass, bellBodyDemo: freeClass && isBellBodyDemo(occurrence) },
       },
     });
     return 'member-added';

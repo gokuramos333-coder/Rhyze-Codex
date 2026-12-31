@@ -1,4 +1,4 @@
-import { bellBodyDemoIds } from '@/lib/domain/schedule/bell-body-demo';
+import { complimentaryBooking, isComplimentaryClass } from '@/lib/catalog/class-pricing';
 import { transferCreditAccountsInclude } from '@/lib/domain/transfers/transfer-credit-accounts';
 import { classTicketCanTransfer } from '@/lib/payments/class-ticket';
 import { redirect } from 'next/navigation';
@@ -23,7 +23,7 @@ export default async function MemberReschedulePage(
     where: { id: searchParams.booking, userId: user.id, status: 'CONFIRMED' },
     include: { occurrence: { include: { template: true, instructor: true } }, user: { include: { instructorProfile: true, creditAccounts: transferCreditAccountsInclude, memberships: { include: vipEntitlementInclude } } } },
   });
-  if (!booking || bellBodyDemoIds.includes(booking.occurrenceId)) redirect('/member/bookings?result=reschedule-select-booking');
+  if (!booking || complimentaryBooking(booking.policySnapshot) || isComplimentaryClass(booking.occurrence)) redirect('/member/bookings?result=reschedule-select-booking');
   if (!classTicketCanTransfer(booking.policySnapshot)) return <p className="border-l-4 border-rhyze-gold bg-white p-5 font-bold">This ticket is valid only for its original class and date. Contact the studio if you need help with this booking.</p>;
 
   const [reservation, activeMemberships] = await Promise.all([
@@ -54,7 +54,7 @@ export default async function MemberReschedulePage(
   const expiry = await transferTrialExpiry(prisma, booking.user, new Date(), new Date(booking.occurrence.startAt.getTime() + 14 * 86_400_000));
   const destinations = await prisma.classOccurrence.findMany({
     where: {
-      id: { not: booking.occurrenceId, notIn: bellBodyDemoIds },
+      id: { not: booking.occurrenceId },
       status: 'SCHEDULED',
       startAt: {
         gte: new Date(),
@@ -69,7 +69,7 @@ export default async function MemberReschedulePage(
     orderBy: { startAt: 'asc' },
   });
   const openDestinations = destinations.filter(
-    (item) => item._count.bookings + item.historicalSignupCount + (item.pendingTicketSeats ?? 0) < item.capacity &&
+    (item) => !isComplimentaryClass(item) && item._count.bookings + item.historicalSignupCount + (item.pendingTicketSeats ?? 0) < item.capacity &&
       transferEntitlementAllowed({ expiry,
         accessType,
         creditAccountId: (booking.policySnapshot as { creditAccountId?: string } | null)?.creditAccountId ?? reservation?.creditAccount.id,
