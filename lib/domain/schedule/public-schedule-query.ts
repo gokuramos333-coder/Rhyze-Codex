@@ -103,6 +103,7 @@ export async function loadPublicScheduleSlots(
         ? 'Ignite with Vanessa'
         : occurrenceTitle(occurrence);
 
+    const complimentaryDemo = isBellBodyDemo(occurrence);
     const nativeBooked = occurrence._count.bookings + occurrence.historicalSignupCount;
     const availability = bookingAvailability(nativeBooked + (occurrence.pendingTicketSeats ?? 0), occurrence.capacity, occurrence._count.waitlistEntries);
     return {
@@ -133,7 +134,8 @@ export async function loadPublicScheduleSlots(
       booked: paidCounts.get(occurrence.id) ?? nativeBooked,
       availability,
       waitlist: occurrence._count.waitlistEntries,
-      price: isBellBodyDemo(occurrence) ? 'Complimentary' : `$${((occurrence.priceCents || 2500) / 100).toFixed(0)}`,
+      complimentaryDemo,
+      price: complimentaryDemo ? 'Complimentary Demo' : `$${((occurrence.priceCents || 2500) / 100).toFixed(0)}`,
       bookingHref: publicScheduleDetailHref({
         occurrenceId: occurrence.id,
         templateSlug: occurrence.template.slug,

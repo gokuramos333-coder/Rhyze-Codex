@@ -91,3 +91,20 @@ describe('public Daily studio-today default', () => {
     expect(screen.getByText('No classes scheduled today.')).toBeTruthy();
   });
 });
+
+describe('Complimentary Demo on the public schedule', () => {
+  it.each(['daily','weekly','monthly'] as const)('shows a clear badge on only the free booking in %s view', (initialView) => {
+    const date = '2027-01-04';
+    const demo = { ...slot(date), price: 'Complimentary Demo', complimentaryDemo: true, className: 'Bell Body with Kenzie' };
+    const regular = { ...slot(date), id: 'regular', className: 'Paid class' };
+    const { container } = render(<WeeklyCalendar slots={[demo, regular]} initialDateKey={date} initialView={initialView} />);
+    const badge = screen.getByText('Complimentary Demo');
+    const box = badge.closest('[data-schedule-slot]');
+    expect(box?.getAttribute('data-schedule-slot')).toBe(date);
+    expect(box?.textContent).not.toContain('$25');
+    expect(container.querySelector('[data-schedule-slot="regular"]')?.textContent).not.toContain('Complimentary');
+    const link = initialView === 'monthly' ? box : box?.querySelector('a');
+    expect(link?.getAttribute('href')).toBe(demo.bookingHref);
+    if (initialView !== 'monthly') expect(link?.textContent).toBe('BOOK FOR FREE');
+  });
+});

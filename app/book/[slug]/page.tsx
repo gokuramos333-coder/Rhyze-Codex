@@ -391,7 +391,7 @@ export default async function BookingPage(
                   </p>
                   <p className="flex items-center gap-2">
                     <Tag className="h-4 w-4 text-rhyze-gold" aria-hidden />
-                    {demo ? 'Complimentary' : '$' + ((occurrence.priceCents || 2500) / 100).toFixed(0)}
+                    {demo ? 'Complimentary Demo' : '$' + ((occurrence.priceCents || 2500) / 100).toFixed(0)}
                   </p>
                   {!demo && isWeekly && !memberClassEvent && (
                     <p className="flex items-center gap-2 font-semibold text-rhyze-gold">
@@ -449,7 +449,7 @@ export default async function BookingPage(
 
         {demo ? (
           <aside className="h-fit rounded-3xl border border-rhyze-gold bg-rhyze-charcoal p-6">
-            <h2 className="font-display text-4xl text-rhyze-gold">Complimentary demo</h2>
+            <h2 className="font-display text-4xl text-rhyze-gold">Complimentary Demo</h2>
             <p className="mt-3 text-white">Free to everyone. No class credit will be used.</p>
             {soldOut && availability?.waitlistFull ? <p>Waiting list full</p> : (
               <Link className="mt-5 block rounded-xl bg-rhyze-gold p-4 text-center font-bold text-black" href={effectiveBookingHref}>

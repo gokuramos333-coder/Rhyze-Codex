@@ -26,7 +26,7 @@ describe('public weekly calendar controls', () => {
     expect(source).toContain('{slot.category}');
     expect(source).toContain('text-rhyze-orange');
     expect(source).toContain('uppercase');
-    expect(source).toContain("{full ? 'JOIN WAITLIST' : 'BOOK'}");
+    expect(source).toContain("{full ? 'JOIN WAITLIST' : slot.complimentaryDemo ? 'BOOK FOR FREE' : 'BOOK'}");
     expect(source).toContain('WAITLIST FULL');
     expect(source).toContain(
       "compact ? 'grid-cols-1 p-3 md:grid-cols-[3.5rem_minmax(0,1fr)_auto]'",
