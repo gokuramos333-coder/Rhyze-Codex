@@ -1,3 +1,4 @@
+import { bellBodyDemoIds } from '@/lib/domain/schedule/bell-body-demo';
 import { transferCreditAccountsInclude } from '@/lib/domain/transfers/transfer-credit-accounts';
 import { classTicketCanTransfer } from '@/lib/payments/class-ticket';
 import { notFound } from 'next/navigation';
@@ -19,13 +20,13 @@ export default async function TransferPage(
     where: { id: searchParams.booking, occurrenceId: params.occurrenceId, occurrence: { instructorId: instructor.id } },
     include: { user: { include: { instructorProfile: true, creditAccounts: transferCreditAccountsInclude, memberships: { include: vipEntitlementInclude } } }, occurrence: { include: { template: true } } },
   });
-  if (!booking) notFound();
+  if (!booking || bellBodyDemoIds.includes(booking.occurrenceId)) notFound();
   if (!classTicketCanTransfer(booking.policySnapshot)) return <p className="border-l-4 border-rhyze-gold bg-white p-5 font-bold">This ticket is valid only for its original class and date. Contact the studio if you need help with this booking.</p>;
   const reservation = await prisma.creditLedgerEntry.findFirst({ where: { bookingId: booking.id, type: 'RESERVE' }, include: { creditAccount: { include: { sourcePurchase: { select: { product: { select: { kind: true } } } } } } } });
   const accessType = transferBookingAccessType({ policySnapshot: booking.policySnapshot, bookingSource: booking.source, reservation, memberships: booking.user.memberships });
   const expiry = await transferTrialExpiry(prisma, booking.user, new Date(), new Date(booking.occurrence.startAt.getTime() + 14 * 86_400_000));
   const destinations = await prisma.classOccurrence.findMany({
-    where: { id: { not: booking.occurrenceId }, status: 'SCHEDULED', startAt: { gte: new Date(), lte: new Date(booking.occurrence.startAt.getTime() + 14 * 24 * 60 * 60_000) } },
+    where: { id: { not: booking.occurrenceId, notIn: bellBodyDemoIds }, status: 'SCHEDULED', startAt: { gte: new Date(), lte: new Date(booking.occurrence.startAt.getTime() + 14 * 24 * 60 * 60_000) } },
     include: { template: true, instructor: true, _count: { select: { bookings: { where: confirmedRosterBookingWhere() } } } },
     orderBy: { startAt: 'asc' },
   });

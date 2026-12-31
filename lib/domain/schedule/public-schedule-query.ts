@@ -1,3 +1,4 @@
+import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { paidEventDisplayCounts } from '@/lib/domain/bookings/paid-event-display';
 import 'server-only';
 import { bookingAvailability } from '@/lib/catalog/booking-availability';
@@ -132,7 +133,7 @@ export async function loadPublicScheduleSlots(
       booked: paidCounts.get(occurrence.id) ?? nativeBooked,
       availability,
       waitlist: occurrence._count.waitlistEntries,
-      price: `$${((occurrence.priceCents || 2500) / 100).toFixed(0)}`,
+      price: isBellBodyDemo(occurrence) ? 'Complimentary' : `$${((occurrence.priceCents || 2500) / 100).toFixed(0)}`,
       bookingHref: publicScheduleDetailHref({
         occurrenceId: occurrence.id,
         templateSlug: occurrence.template.slug,

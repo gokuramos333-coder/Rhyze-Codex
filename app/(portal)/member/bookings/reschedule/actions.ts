@@ -1,4 +1,5 @@
 'use server';
+import { bellBodyDemoIds } from '@/lib/domain/schedule/bell-body-demo';
 import { specialEventIdentity } from '@/lib/payments/black-friday-new-friend';
 import { confirmAttendanceService } from '@/lib/payments/refund-review';
 import { transferCreditAccountsInclude } from '@/lib/domain/transfers/transfer-credit-accounts';
@@ -34,7 +35,7 @@ export async function rescheduleMemberBookingAction(formData: FormData) {
       occurrence: { include: { template: true } },
     },
   });
-  if (!booking) redirect('/member/bookings');
+  if (!booking || bellBodyDemoIds.includes(booking.occurrenceId) || bellBodyDemoIds.includes(destinationId)) redirect('/member/bookings');
 
   const reservation = await prisma.creditLedgerEntry.findFirst({
     where: { bookingId: booking.id, type: 'RESERVE' },

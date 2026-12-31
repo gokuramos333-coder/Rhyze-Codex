@@ -1,4 +1,5 @@
 'use server';
+import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { authorizeNativeEventAdmission } from '@/lib/payments/special-event-credit';
 import { specialEventOfferMatches, specialEventIdentity } from '@/lib/payments/black-friday-new-friend';
 import { confirmAttendanceService } from '@/lib/payments/refund-review';
@@ -88,7 +89,8 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
       include: { instructorProfile: true, memberships: { include: vipRenewalEntitlementInclude } },
     });
     if (!currentUser || currentUser.status !== 'ACTIVE') return 'access';
-    const instructorAccess = !requestedAccountId && instructorStandardClassAccess({ user: currentUser, isEvent: occurrence.template.isEvent });
+    const demo = isBellBodyDemo(occurrence);
+    const complimentaryAccess = demo || !requestedAccountId && instructorStandardClassAccess({ user: currentUser, isEvent: occurrence.template.isEvent });
 
     const activeWaiver = await tx.waiverVersion.findFirst({
       where: { isActive: true, requiresSign: true },
@@ -176,26 +178,26 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
       return 'waitlist';
     }
 
-    const { eligible, trial, trialAccess } = await memberBookingAccess(tx, user.id, occurrence, now, currentUser.memberships, Boolean(specialEvent));
+    const { eligible, trial, trialAccess } = demo ? { eligible: [], trial: null, trialAccess: null } : await memberBookingAccess(tx, user.id, occurrence, now, currentUser.memberships, Boolean(specialEvent));
     if (trial && trialAccess && !trialAccess.allowed && trialAccess.reason === 'expired') {
       await tx.membership.update({ where: { id: trial.id }, data: { status: 'EXPIRED' } });
     }
     const account = requestedAccountId ? eligible.find(a => a.id === requestedAccountId) : eligible[0];
-    if (requestedAccountId && !account) return 'access';
-    if (!account && !instructorAccess && (!trialAccess || !trialAccess.allowed)) {
+    if (!demo && requestedAccountId && !account) return 'access';
+    if (!account && !complimentaryAccess && (!trialAccess || !trialAccess.allowed)) {
       if (trialAccess?.reason === 'not-open') return 'trial-not-open';
       if (trialAccess?.reason === 'event-excluded') return 'trial-event';
       if (trialAccess?.reason === 'outside-window' || trialAccess?.reason === 'expired') return 'trial-window';
       return 'access';
     }
-    const accessProductKind = instructorAccess || giftCreditKind(account ?? {}) ? null : (account && vipCreditBenefit(account) ? 'VIP' : currentCreditProduct(account)?.kind
+    const accessProductKind = complimentaryAccess || giftCreditKind(account ?? {}) ? null : (account && vipCreditBenefit(account) ? 'VIP' : currentCreditProduct(account)?.kind
       ?? (trialAccess?.allowed ? 'INTRO_TRIAL' : null));
-    const accessType = (instructorAccess || isOwnerUnlimitedAccess(account))
+    const accessType = (complimentaryAccess || isOwnerUnlimitedAccess(account))
       ? 'COMPLIMENTARY'
       : isTwoWeekAccount(account) ? 'TWO_WEEK_INTRO' : accessTypeForProductKind(accessProductKind);
-    const renewalReservation = !instructorAccess && account ? vipRenewalReservation({ account, memberships: currentUser.memberships, now, occurrenceStartsAt: occurrence.startAt, isEvent: occurrence.template.isEvent }) : null;
+    const renewalReservation = !complimentaryAccess && account ? vipRenewalReservation({ account, memberships: currentUser.memberships, now, occurrenceStartsAt: occurrence.startAt, isEvent: occurrence.template.isEvent }) : null;
     // Released seats require actual paid recovery, never another contingent hold.
-    if (recovery && (!account || instructorAccess || renewalReservation ||
+    if (recovery && (!account || complimentaryAccess || renewalReservation ||
       account.id !== renewalFunding(previousSnapshot)?.creditAccountId ||
       account.sourcePurchase?.status !== 'PAID' || !account.sourcePurchase.paidAt ||
       account.validFrom > occurrence.startAt || !account.validUntil || account.validUntil <= occurrence.startAt ||
@@ -212,7 +214,7 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
         occurrenceId,
         userId: user.id,
         policySnapshot: bookingPolicySnapshotWithAccess({
-          currentSnapshot: { ...previousSnapshot, ...(recovery ? { vipRenewalRecovery: { releasedAt: release!.cancelledAt, bookedAt: now.toISOString(), creditAccountId: account!.id } } : {}), ...(renewalReservation ? { vipRenewalReservation: renewalReservation } : {}), creditAccountId: instructorAccess ? null : account?.id ?? null, ...(!instructorAccess ? classTicketPolicySnapshot(account?.sourcePurchase?.policyAcceptance) : {}) },
+          currentSnapshot: { ...(demo ? { bellBodyDemo: true } : {}), ...previousSnapshot, ...(recovery ? { vipRenewalRecovery: { releasedAt: release!.cancelledAt, bookedAt: now.toISOString(), creditAccountId: account!.id } } : {}), ...(renewalReservation ? { vipRenewalReservation: renewalReservation } : {}), creditAccountId: complimentaryAccess ? null : account?.id ?? null, ...(!complimentaryAccess ? classTicketPolicySnapshot(account?.sourcePurchase?.policyAcceptance) : {}) },
           accessType,
           accessProductKind,
         }),
@@ -221,9 +223,9 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
       ? await tx.booking.update({ where: { id: existingBooking.id }, data: { ...bookingData, status: 'CONFIRMED', cancelledAt: null, bookedAt: now } })
       : await tx.booking.create({ data: bookingData });
     if (recovery) await tx.auditLog.create({ data: { actorId: user.id, action: 'booking.vip-renewal-rebooked', entityType: 'Booking', entityId: booking.id, before: { cancelledAt: existingBooking!.cancelledAt, policySnapshot: previousSnapshot }, after: { creditAccountId: account!.id, bookedAt: now } } });
-    if (!instructorAccess) await activateIntroAccount(tx, account, occurrence.startAt);
+    if (!complimentaryAccess) await activateIntroAccount(tx, account, occurrence.startAt);
     await completeWaitlistBooking(tx, occurrenceId, user.id);
-    if (!instructorAccess && (!account || currentCreditProduct(account)?.kind === 'INTRO_TRIAL') && trial && trialAccess?.allowed && !trial.activatedAt) {
+    if (!complimentaryAccess && (!account || currentCreditProduct(account)?.kind === 'INTRO_TRIAL') && trial && trialAccess?.allowed && !trial.activatedAt) {
       await tx.membership.update({
         where: { id: trial.id },
         data: {
@@ -290,7 +292,7 @@ export async function bookOccurrenceAction(formData: FormData): Promise<void> {
       scheduledFor: new Date(occurrence.startAt.getTime() - 24 * 60 * 60 * 1000),
       dedupeKey: `class-reminder:${booking.id}:${occurrence.id}${recovery ? `:${now.toISOString()}` : ''}`,
     });
-    if (!instructorAccess && account && !account.isUnlimited) {
+    if (!complimentaryAccess && account && !account.isUnlimited) {
       await tx.creditLedgerEntry.create({
         data: {
           creditAccountId: account.id,

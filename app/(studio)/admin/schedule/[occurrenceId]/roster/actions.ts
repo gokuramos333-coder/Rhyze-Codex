@@ -1,4 +1,5 @@
 'use server';
+import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { authorizeNativeEventAdmission, singleEventCreditCovers } from '@/lib/payments/special-event-credit';
 import { specialEventIdentity, specialEventOfferMatches } from '@/lib/payments/black-friday-new-friend';
 import { bookableCreditStart, introAccountAllows, isTwoWeekAccount } from '@/lib/domain/bookings/two-week-intro';
@@ -94,7 +95,8 @@ export async function addMemberToClassAction(formData: FormData) {
       (['OWNER', 'ADMIN', 'MANAGER'].includes(member.role) && member.instructorProfile?.isActive)
     )) return 'member-not-found';
     const now = new Date();
-    const instructorAccess = instructorStandardClassAccess({ user: member, isEvent: occurrence.template.isEvent });
+    const demo = isBellBodyDemo(occurrence);
+    const complimentaryAccess = demo || instructorStandardClassAccess({ user: member, isEvent: occurrence.template.isEvent });
 
     const existing = await tx.booking.findUnique({
       where: { occurrenceId_userId: { occurrenceId, userId: member.id } },
@@ -144,9 +146,9 @@ export async function addMemberToClassAction(formData: FormData) {
       orderBy: { createdAt: 'asc' },
     });
     const expiry = await legacyTrialExpiry(tx, member.id, now, member.memberships, accounts, occurrence.startAt);
-    const trial = accounts.some(account => currentCreditProduct(account)?.kind === 'INTRO_TRIAL')
+    const trial = !demo && accounts.some(account => currentCreditProduct(account)?.kind === 'INTRO_TRIAL')
       ? await memberTrialForBooking(tx, member.id, occurrence, now, expiry) : null;
-    const creditAccount = prioritizeMemberEventCredits(accounts, occurrence.template).find((account) => {
+    const creditAccount = demo ? undefined : prioritizeMemberEventCredits(accounts, occurrence.template).find((account) => {
       if (expiry.creditAccounts.has(account.id)) return false;
       if (decemberOffer && !singleEventCreditCovers(account, now, occurrence.startAt)) return false;
       const productKind = currentCreditProduct(account)?.kind ?? null;
@@ -193,15 +195,15 @@ export async function addMemberToClassAction(formData: FormData) {
         ) > 0)
       );
     });
-    if (!creditAccount && !instructorAccess) return 'member-no-credit';
+    if (!creditAccount && !complimentaryAccess) return 'member-no-credit';
 
-    const accessProductKind = instructorAccess ? null : creditAccount && vipCreditBenefit(creditAccount) ? 'VIP' : currentCreditProduct(creditAccount)?.kind ?? null;
-    const renewal = !instructorAccess && creditAccount
+    const accessProductKind = complimentaryAccess ? null : creditAccount && vipCreditBenefit(creditAccount) ? 'VIP' : currentCreditProduct(creditAccount)?.kind ?? null;
+    const renewal = !complimentaryAccess && creditAccount
       ? vipRenewalReservation({ account: creditAccount, memberships: member.memberships, now, occurrenceStartsAt: occurrence.startAt, isEvent: occurrence.template.isEvent })
       : null;
     const policySnapshot = bookingPolicySnapshotWithAccess({
-      currentSnapshot: { ...(renewal ? { vipRenewalReservation: renewal } : {}), creditAccountId: instructorAccess ? null : creditAccount?.id ?? null, ...(!instructorAccess ? classTicketPolicySnapshot(creditAccount?.sourcePurchase?.policyAcceptance) : {}) },
-      accessType: (instructorAccess || isOwnerUnlimitedAccess(creditAccount)) ? 'COMPLIMENTARY' : isTwoWeekAccount(creditAccount) ? 'TWO_WEEK_INTRO' : accessTypeForProductKind(accessProductKind),
+      currentSnapshot: { ...(demo ? { bellBodyDemo: true } : {}), ...(renewal ? { vipRenewalReservation: renewal } : {}), creditAccountId: complimentaryAccess ? null : creditAccount?.id ?? null, ...(!complimentaryAccess ? classTicketPolicySnapshot(creditAccount?.sourcePurchase?.policyAcceptance) : {}) },
+      accessType: (complimentaryAccess || isOwnerUnlimitedAccess(creditAccount)) ? 'COMPLIMENTARY' : isTwoWeekAccount(creditAccount) ? 'TWO_WEEK_INTRO' : accessTypeForProductKind(accessProductKind),
       accessProductKind,
     });
 
@@ -214,9 +216,9 @@ export async function addMemberToClassAction(formData: FormData) {
       update: { status: 'CONFIRMED', source: 'ADMIN_ADDED', cancelledAt: null, bookedAt: new Date(), policySnapshot },
       create: { occurrenceId, userId: member.id, source: 'ADMIN_ADDED', policySnapshot },
     });
-    if (!instructorAccess) await activateIntroAccount(tx, creditAccount, occurrence.startAt);
+    if (!complimentaryAccess) await activateIntroAccount(tx, creditAccount, occurrence.startAt);
     await completeWaitlistBooking(tx, occurrenceId, member.id);
-    if (!instructorAccess && creditAccount && !creditAccount.isUnlimited) {
+    if (!complimentaryAccess && creditAccount && !creditAccount.isUnlimited) {
       await tx.creditLedgerEntry.create({
         data: {
           creditAccountId: creditAccount.id,
@@ -233,7 +235,7 @@ export async function addMemberToClassAction(formData: FormData) {
         action: 'booking.admin-add-member',
         entityType: 'ClassOccurrence',
         entityId: occurrenceId,
-        after: { memberId: member.id, memberEmail: member.email, creditAccountId: instructorAccess ? null : creditAccount?.id, complimentaryInstructor: instructorAccess },
+        after: { memberId: member.id, memberEmail: member.email, creditAccountId: complimentaryAccess ? null : creditAccount?.id, complimentaryInstructor: !demo && complimentaryAccess, bellBodyDemo: demo },
       },
     });
     return 'member-added';

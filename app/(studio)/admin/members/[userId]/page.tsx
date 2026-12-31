@@ -1,3 +1,5 @@
+import { ClientProfileForm } from '@/components/admin/ClientProfileForm';
+import { saveClientProfile } from './profile-action';
 import { legacyTrialExpiry } from '@/lib/domain/bookings/legacy-trial-access';
 import { ClientArchiveControls } from '@/components/admin/ClientArchiveControls';
 import { getClientArchive } from '@/lib/domain/accounts/client-archive';
@@ -442,6 +444,29 @@ export default async function AdminMemberDetailPage(
           )}
         </div>
       </div>
+      {(member.role === 'MEMBER' || member.id === actor.id) && (
+        <details id="edit-client" className="mt-5 scroll-mt-24 border-t-4 border-rhyze-gold bg-white p-5" open={Boolean(searchParams.identityError || searchParams.identitySaved)}>
+          <summary className="cursor-pointer font-bold">Edit client · Name, email, phone, birthday and address</summary>
+          {(member.role === 'MEMBER' || member.id === actor.id) && <AccountIdentityForm name={member.name} email={member.email} userId={member.id} reauthenticate={member.id === actor.id} nameAction={updateAdminAccountNameAction} emailAction={requestAdminAccountEmailChangeAction} error={searchParams.identityError} saved={searchParams.identitySaved} />}
+          {member.role === 'MEMBER' && !member.archivedAt && ['ACTIVE', 'INVITED'].includes(member.status) && (
+            <ClientProfileForm
+              profile={member.memberProfile ? {
+                preferredName: member.memberProfile.preferredName,
+                phone: member.memberProfile.phone,
+                addressLine1: member.memberProfile.addressLine1,
+                addressLine2: member.memberProfile.addressLine2,
+                city: member.memberProfile.city,
+                region: member.memberProfile.region,
+                postalCode: member.memberProfile.postalCode,
+                emergencyContactName: member.memberProfile.emergencyContactName,
+                emergencyContactPhone: member.memberProfile.emergencyContactPhone,
+                dateOfBirth: member.memberProfile.dateOfBirth ? new Date(Date.UTC(2000, member.memberProfile.dateOfBirth.getUTCMonth(), member.memberProfile.dateOfBirth.getUTCDate(), 12)) : null,
+              } : null}
+              save={saveClientProfile.bind(null, member.id, member.memberProfile?.updatedAt.toISOString() ?? 'new')}
+            />
+          )}
+        </details>
+      )}
       <nav aria-label="Client account sections" className="mt-6 flex flex-wrap gap-2">
         <a href="#payment-history" className="border border-rhyze-black bg-white px-4 py-3 text-xs font-black uppercase">Payments &amp; event refunds</a>
         <a href="#class-history" className="border border-rhyze-black/20 bg-white px-4 py-3 text-xs font-black uppercase">Class history</a>
@@ -863,7 +888,6 @@ export default async function AdminMemberDetailPage(
               </form>
             </div>
           </InfoSection>
-          {(member.role === 'MEMBER' || member.id === actor.id) && <AccountIdentityForm name={member.name} email={member.email} userId={member.id} reauthenticate={member.id === actor.id} nameAction={updateAdminAccountNameAction} emailAction={requestAdminAccountEmailChangeAction} error={searchParams.identityError} saved={searchParams.identitySaved} />}
           <InfoSection title="CONTACT + PROFILE">
             <Info label="Email" value={member.email} />
             <Info label="Phone" value={member.memberProfile?.phone || 'Not provided'} />

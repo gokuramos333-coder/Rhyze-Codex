@@ -1,3 +1,4 @@
+import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { giftCreditAllowsOccurrence } from '@/lib/domain/credits/gift-credit';
 import { bookableCreditStart, introAccountAllows } from '@/lib/domain/bookings/two-week-intro';
 import { paidEventDisplayCounts } from '@/lib/domain/bookings/paid-event-display';
@@ -87,7 +88,7 @@ export default async function BookingPage(
       },
       orderBy: { startAt: 'asc' },
       include: {
-        template: { select: { isEvent: true, durationMinutes: true, name: true, imageUrl: true } },
+        template: { select: { isActive: true, archivedAt: true, isEvent: true, durationMinutes: true, name: true, imageUrl: true } },
         instructor: { include: { instructorProfile: true } },
         series: { select: { recurrenceRule: true } },
         _count: {
@@ -141,7 +142,8 @@ export default async function BookingPage(
         })
       : Promise.resolve([]),
   ]);
-  const expiry = currentUser ? await legacyTrialExpiry(prisma, currentUser.id, now, currentUser.memberships, creditAccounts, occurrence?.startAt ?? now) : null;
+  const demo = isBellBodyDemo(occurrence);
+  const expiry = !demo && currentUser ? await legacyTrialExpiry(prisma, currentUser.id, now, currentUser.memberships, creditAccounts, occurrence?.startAt ?? now) : null;
   const activeMembership = currentUser?.memberships.find(m => !expiry?.memberships.has(m.id) &&
     ['ACTIVE', 'TRIALING'].includes(m.status) && (!m.currentPeriodEnd || m.currentPeriodEnd > now));
   const memberClassEvent = isMemberClassEvent({ slug: params.slug, isEvent: occurrence?.template.isEvent ?? false });
@@ -251,7 +253,7 @@ export default async function BookingPage(
     ? paidCounts.get(occurrence.id) ?? (occurrence._count.bookings + occurrence.historicalSignupCount)
     : 0;
   const soldOut = Boolean(availability?.soldOut);
-  const effectiveBookingHref = soldOut && occurrence
+  const effectiveBookingHref = (soldOut || demo) && occurrence
     ? session?.user
       ? memberBookingDestination
       : `/sign-in?callbackUrl=${encodeURIComponent(memberBookingDestination)}`
@@ -316,9 +318,9 @@ export default async function BookingPage(
                     </p>
                   )}
                 </div>
-                <p className="mt-3 text-lg italic text-rhyze-gold">
-                  {cls.tagline}
-                </p>
+                {demo ? <p className="mt-3 text-lg font-bold text-rhyze-gold">Complimentary Bell Body demo</p> : (
+                  <p className="mt-3 text-lg italic text-rhyze-gold">{cls.tagline}</p>
+                )}
                 <p className="mt-4 flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest text-rhyze-cream/65">
                   {catalogClass ? categoryLabel[catalogClass.category] : cls.category}
                   {isPublicEvent({ slug: params.slug, isEvent: occurrence?.template.isEvent ?? false }) && <EventBadge />}
@@ -335,7 +337,7 @@ export default async function BookingPage(
                 Class Details
               </h2>
               <p className="mt-3 text-base leading-relaxed text-rhyze-cream/75">
-                {occurrence?.publicNotes || cls.description}
+                {demo ? 'Join Kenzie for a free Bell Body demo. No membership, class credit or payment required.' : occurrence?.publicNotes || cls.description}
               </p>
           </div>
 
@@ -345,7 +347,7 @@ export default async function BookingPage(
                   What To Expect
                 </h2>
                 <ul className="space-y-3 text-sm leading-relaxed text-rhyze-cream/75">
-                  {cls.whatToExpect.map((item) => (
+                  {(demo ? ['Sign in or create a free account and complete the waiver to reserve your spot.'] : cls.whatToExpect).map((item) => (
                     <li key={item} className="flex gap-2">
                       <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-rhyze-gold" />
                       <span>{item}</span>
@@ -389,9 +391,9 @@ export default async function BookingPage(
                   </p>
                   <p className="flex items-center gap-2">
                     <Tag className="h-4 w-4 text-rhyze-gold" aria-hidden />
-                    ${((occurrence.priceCents || 2500) / 100).toFixed(0)}
+                    {demo ? 'Complimentary' : '$' + ((occurrence.priceCents || 2500) / 100).toFixed(0)}
                   </p>
-                  {isWeekly && !memberClassEvent && (
+                  {!demo && isWeekly && !memberClassEvent && (
                     <p className="flex items-center gap-2 font-semibold text-rhyze-gold">
                       <Calendar className="h-4 w-4" aria-hidden />
                       Weekly recurring class
@@ -445,7 +447,18 @@ export default async function BookingPage(
           </div>
         </div>
 
-        <aside className="h-fit rounded-3xl border border-white/10 bg-rhyze-charcoal p-6 lg:sticky lg:top-28">
+        {demo ? (
+          <aside className="h-fit rounded-3xl border border-rhyze-gold bg-rhyze-charcoal p-6">
+            <h2 className="font-display text-4xl text-rhyze-gold">Complimentary demo</h2>
+            <p className="mt-3 text-white">Free to everyone. No class credit will be used.</p>
+            {soldOut && availability?.waitlistFull ? <p>Waiting list full</p> : (
+              <Link className="mt-5 block rounded-xl bg-rhyze-gold p-4 text-center font-bold text-black" href={effectiveBookingHref}>
+                {soldOut ? 'Join waiting list' : 'Book for free'}
+              </Link>
+            )}
+            {!session?.user && <Link className="mt-4 block underline" href={'/sign-up?callbackUrl=' + encodeURIComponent(memberBookingDestination)}>Create a free account</Link>}
+          </aside>
+        ) : <aside className="h-fit rounded-3xl border border-white/10 bg-rhyze-charcoal p-6 lg:sticky lg:top-28">
           {memberClassEvent && <p className="mb-5 rounded-2xl border border-rhyze-gold/30 bg-rhyze-gold/10 p-4 text-sm leading-relaxed text-rhyze-gold">{MEMBER_CLASS_EVENT_COPY}</p>}
           <p className="mb-3 text-xs uppercase tracking-[0.3em] text-rhyze-gold">
             Choose How To Book
@@ -558,7 +571,7 @@ export default async function BookingPage(
             </div>
           </div>
 
-        </aside>
+        </aside>}
       </section>
     </main>
   );

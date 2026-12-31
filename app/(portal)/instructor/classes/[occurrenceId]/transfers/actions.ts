@@ -1,4 +1,5 @@
 'use server';
+import { bellBodyDemoIds } from '@/lib/domain/schedule/bell-body-demo';
 import { specialEventIdentity } from '@/lib/payments/black-friday-new-friend';
 import { confirmAttendanceService } from '@/lib/payments/refund-review';
 import { renewalFunding } from '@/lib/domain/bookings/vip-renewal-reservation';
@@ -38,7 +39,7 @@ export async function transferBookingAction(formData: FormData) {
       occurrence: { include: { template: true } },
     },
   });
-  if (!booking || booking.status !== 'CONFIRMED' || booking.occurrence.instructorId !== instructor.id) {
+  if (!booking || bellBodyDemoIds.includes(booking.occurrenceId) || bellBodyDemoIds.includes(destinationId) || booking.status !== 'CONFIRMED' || booking.occurrence.instructorId !== instructor.id) {
     redirect(`/instructor/classes/${formData.get('occurrenceId')}/roster`);
   }
   const reservation = await prisma.creditLedgerEntry.findFirst({

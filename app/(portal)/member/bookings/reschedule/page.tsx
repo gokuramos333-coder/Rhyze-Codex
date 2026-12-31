@@ -1,3 +1,4 @@
+import { bellBodyDemoIds } from '@/lib/domain/schedule/bell-body-demo';
 import { transferCreditAccountsInclude } from '@/lib/domain/transfers/transfer-credit-accounts';
 import { classTicketCanTransfer } from '@/lib/payments/class-ticket';
 import { redirect } from 'next/navigation';
@@ -22,7 +23,7 @@ export default async function MemberReschedulePage(
     where: { id: searchParams.booking, userId: user.id, status: 'CONFIRMED' },
     include: { occurrence: { include: { template: true, instructor: true } }, user: { include: { instructorProfile: true, creditAccounts: transferCreditAccountsInclude, memberships: { include: vipEntitlementInclude } } } },
   });
-  if (!booking) redirect('/member/bookings?result=reschedule-select-booking');
+  if (!booking || bellBodyDemoIds.includes(booking.occurrenceId)) redirect('/member/bookings?result=reschedule-select-booking');
   if (!classTicketCanTransfer(booking.policySnapshot)) return <p className="border-l-4 border-rhyze-gold bg-white p-5 font-bold">This ticket is valid only for its original class and date. Contact the studio if you need help with this booking.</p>;
 
   const [reservation, activeMemberships] = await Promise.all([
@@ -53,7 +54,7 @@ export default async function MemberReschedulePage(
   const expiry = await transferTrialExpiry(prisma, booking.user, new Date(), new Date(booking.occurrence.startAt.getTime() + 14 * 86_400_000));
   const destinations = await prisma.classOccurrence.findMany({
     where: {
-      id: { not: booking.occurrenceId },
+      id: { not: booking.occurrenceId, notIn: bellBodyDemoIds },
       status: 'SCHEDULED',
       startAt: {
         gte: new Date(),

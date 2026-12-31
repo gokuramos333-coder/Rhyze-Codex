@@ -1,3 +1,4 @@
+import { isBellBodyDemo } from '@/lib/domain/schedule/bell-body-demo';
 import { zonedLocalDateTimeToDate } from './recurrence-service';
 
 const studioTimezone = 'America/New_York';
@@ -47,6 +48,7 @@ export function occurrenceDurationMinutes(occurrence: { startAt: Date; endAt: Da
 }
 
 export function occurrenceTitle(occurrence: OccurrenceTitleSource) {
+  if (isBellBodyDemo(occurrence)) return 'Bell Body with Kenzie';
   return occurrence.titleOverride?.trim() || occurrence.template.name;
 }
 
@@ -74,6 +76,7 @@ export function occurrenceInstructorName(occurrence: OccurrenceInstructorSource)
 
 /** Use the same occurrence title and assigned instructor as the public calendar. */
 export function instructorOccurrenceTitle(occurrence: OccurrenceTitleSource & OccurrenceInstructorSource) {
+  if (isBellBodyDemo(occurrence)) return 'Bell Body with Kenzie';
   // Templates may retain their original teacher in the format name. Only an
   // explicit date override may preserve a title's own instructor wording.
   const title = occurrence.titleOverride?.trim()
