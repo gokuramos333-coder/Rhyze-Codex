@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { isApprovedOwner } from '@/lib/auth/owner-access';
 import { lockMembershipEntitlements } from '@/lib/domain/credits/entitlement-lock';
@@ -34,23 +35,36 @@ export function birthdayClassWindow(now: Date) {
 async function birthdayMember(db: DB, userId: string, now: Date) {
   const user = await db.user.findUnique({ where: { id: userId }, select: {
     id: true, name: true, email: true, role: true, status: true,
-    memberProfile: { select: { dateOfBirth: true, birthdayGiftOptInAt: true } },
+    memberProfile: { select: { dateOfBirth: true } },
     notificationPreference: { select: { marketingEmail: true } },
     leadProfile: { select: { consent: true, doNotContact: true } },
     memberships: { where: { ...qualifyingMembershipWhere, currentPeriodStart: { lte: now }, OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }] }, select: { id: true }, take: 1 },
   } });
-  if (!user || user.status !== 'ACTIVE' || user.email.toLowerCase().endsWith('@rhyze.local')) return null;
+  if (!user || user.status !== 'ACTIVE') return null;
   const dob = user.memberProfile?.dateOfBirth;
   if (!dob || dob.toISOString().slice(5, 10) !== localDateKey(now, STUDIO_TIME_ZONE).slice(5)) return null;
   const email = normalizeEmail(user.email);
-  const subscriber = await db.newsletterLead.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
-  const birthdayOptIn = Boolean(user.memberProfile?.birthdayGiftOptInAt && user.memberProfile.birthdayGiftOptInAt <= now);
-  const signedUp = birthdayOptIn || Boolean(subscriber) || user.leadProfile?.consent === 'OPTED_IN';
-  // Active members have the studio’s customer-profile marketing approval. Other accounts need a signup.
-  if (!user.memberships.length && !signedUp) return null;
+  // Birthday gifts are account benefits. Delivery restrictions apply only to the email.
+  const invalidAddress = email.endsWith('@rhyze.local') || !z.string().email().safeParse(email).success;
   const optedOut = user.notificationPreference?.marketingEmail === false || user.leadProfile?.consent === 'OPTED_OUT' || user.leadProfile?.doNotContact;
   const suppression = !optedOut ? await db.marketingSuppression.findUnique({ where: { email }, select: { email: true } }) : null;
-  return { user, email, canEmail: !optedOut && !suppression };
+  return { user, email, canEmail: !invalidAddress && !optedOut && !suppression };
+}
+
+async function birthdayGrant(db: DB, userId: string, now: Date) {
+  const { day, validFrom, validUntil } = birthdayClassWindow(now);
+  const id = BIRTHDAY_CLASS_PREFIX + day.slice(0, 4) + ':' + userId;
+  const account = await db.creditAccount.findUnique({
+    where: { id },
+    select: { userId: true, validFrom: true, validUntil: true, sourcePurchaseId: true, isUnlimited: true,
+      entries: { where: { type: 'GRANT' }, select: { quantity: true, sourceReturnKey: true } } },
+  });
+  if (!account) return 'missing';
+  // The original grant is what matters, even after the member uses the class.
+  return account.userId === userId && !account.isUnlimited && !account.sourcePurchaseId &&
+    +account.validFrom === +validFrom && account.validUntil?.getTime() === +validUntil &&
+    account.entries.length === 1 && account.entries[0].quantity === 1 && account.entries[0].sourceReturnKey === id
+    ? 'verified' : 'conflict';
 }
 
 export async function birthdayStillDeliverable(db: DB, snapshot: unknown, now = new Date()) {
@@ -58,7 +72,8 @@ export async function birthdayStillDeliverable(db: DB, snapshot: unknown, now = 
   const birthday = (snapshot as { birthday?: { userId?: string; day?: string; email?: string } } | null)?.birthday;
   if (!birthday?.userId || birthday.day !== localDateKey(now, STUDIO_TIME_ZONE)) return false;
   const member = await birthdayMember(db, birthday.userId, now);
-  return Boolean(member?.canEmail && member.email === birthday.email);
+  return Boolean(member?.canEmail && member.email === birthday.email &&
+    await birthdayGrant(db, birthday.userId, now) === 'verified');
 }
 
 export async function prepareBirthdayGifts(db: PrismaClient, now: Date, mail?: Mail, onlyUserId?: string) {
@@ -79,8 +94,9 @@ export async function prepareBirthdayGifts(db: PrismaClient, now: Date, mail?: M
       const member = await birthdayMember(tx, userId, now);
       if (!member) return { granted: 0, queued: 0 };
       const id = BIRTHDAY_CLASS_PREFIX + year + ':' + userId;
-      const existing = await tx.creditAccount.findUnique({ where: { id }, select: { validFrom: true } });
-      if (existing && existing.validFrom.getTime() !== +validFrom) return { granted: 0, queued: 0 };
+      const grant = await birthdayGrant(tx, userId, now);
+      const existing = grant === 'verified';
+      if (grant === 'conflict') return { granted: 0, queued: 0 };
       if (!existing) {
         await tx.creditAccount.create({ data: {
           id, userId, label: 'Class credit — Birthday gift', validFrom, validUntil,

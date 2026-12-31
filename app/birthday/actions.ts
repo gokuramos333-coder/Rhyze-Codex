@@ -16,8 +16,8 @@ export async function enrollBirthday(form: FormData) {
   }
   await prisma.memberProfile.upsert({
     where: { userId: user.id },
-    create: { userId: user.id, dateOfBirth, birthdayGiftOptInAt: new Date() },
-    update: { dateOfBirth, birthdayGiftOptInAt: new Date() },
+    create: { userId: user.id, dateOfBirth },
+    update: { dateOfBirth },
   });
   await runBirthdayGifts(user.id);
   redirect('/birthday?saved=1');

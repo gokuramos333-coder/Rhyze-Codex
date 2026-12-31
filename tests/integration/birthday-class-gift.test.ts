@@ -36,11 +36,35 @@ describe.skipIf(!url)('annual birthday gifts on native PostgreSQL', () => {
     enable();
     expect(await prepareBirthdayGifts(db,new Date('2028-03-01T15:00Z'),mail,member)).toMatchObject({ granted: 0 });
     expect(await prepareBirthdayGifts(db,new Date('2029-02-28T15:00Z'),mail,member)).toMatchObject({ granted: 0 });
-    expect(await prepareBirthdayGifts(db,day,mail,unrelatedInstructor)).toMatchObject({ granted: 0 });
+    expect(await prepareBirthdayGifts(db,day,mail,unrelatedInstructor)).toMatchObject({ granted: 1, queued: 1 });
     expect(await prepareBirthdayGifts(db,day,mail,payingMember)).toMatchObject({ granted: 1, queued: 1 });
-    expect(await prepareBirthdayGifts(db,day,mail,freeAccount)).toMatchObject({ granted: 0, queued: 0 });
+    expect(await prepareBirthdayGifts(db,day,mail,freeAccount)).toMatchObject({ granted: 1, queued: 1 });
     expect(await prepareBirthdayGifts(db,day,mail,birthdayOnly)).toMatchObject({ granted: 1, queued: 1 });
     expect(await db.newsletterLead.findUnique({ where: { email: birthdayOnly+'@example.test' } })).toBeNull();
+  });
+  it('handles all active accounts without a paid plan or signup, checking the actual credit before dispatch', async () => {
+    enable();
+    const today = new Date('2029-01-01T05:05Z');
+    const dateOfBirth = new Date('2000-01-01T12:00Z');
+    const create = (domain: string, status: 'ACTIVE' | 'ARCHIVED' = 'ACTIVE') => db.user.create({ data: {
+      status, email: randomUUID() + '@' + domain, memberProfile: { create: { dateOfBirth } },
+    } });
+    const free = await create('example.test');
+    const archived = await create('example.test', 'ARCHIVED');
+    const local = await create('rhyze.local');
+    expect(await prepareBirthdayGifts(db,new Date('2029-01-01T04:59Z'),mail,free.id)).toMatchObject({granted:0, queued:0});
+    await Promise.all([prepareBirthdayGifts(db,today,mail),prepareBirthdayGifts(db,today,mail,free.id)]);
+    const key = BIRTHDAY_CLASS_PREFIX + '2029:';
+    const credit = await db.creditAccount.findUniqueOrThrow({ where: { id: key + free.id }, include: { entries: true } });
+    expect(credit.entries.map(e => e.quantity)).toEqual([1]);
+    expect(await db.creditAccount.count({ where:{ id:key+archived.id } })).toBe(0);
+    expect(await db.creditAccount.count({ where:{ id:key+local.id } })).toBe(1);
+    expect(await db.newsletterRecipient.count({ where:{userId:local.id} })).toBe(0);
+    const campaign = await db.emailCampaign.findUniqueOrThrow({ where:{id:'birthday-class-email:2029:'+free.id} });
+    expect(await birthdayStillDeliverable(db,campaign.sentSnapshot,today)).toBe(true);
+    await db.creditLedgerEntry.update({ where:{sourceReturnKey:credit.id}, data:{quantity:0} });
+    expect(await birthdayStillDeliverable(db,campaign.sentSnapshot,today)).toBe(false);
+    expect(await prepareBirthdayGifts(db,today,mail,free.id)).toMatchObject({granted:0,queued:0});
   });
   it('sends a birthday once with provider-valid tags and the original annual campaign ID', async () => {
     enable();
