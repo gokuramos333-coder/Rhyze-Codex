@@ -19,7 +19,7 @@ describe('admin class creation form', () => {
 
   it('defaults the class price to $25 but keeps it editable', () => {
     expect(source).toMatch(
-      /<Input\s+name="dropInPrice"\s+label="Single-class price"\s+type="number"\s+value="25"/,
+      /<Input\s+name="dropInPrice"\s+label="Single-class price \(\$0 makes it complimentary\)"\s+type="number"\s+value="25"\s+min="0"\s+step="0\.01"/,
     );
     expect(source).not.toContain(
       '<input type="hidden" name="dropInPrice" value="25" />',
