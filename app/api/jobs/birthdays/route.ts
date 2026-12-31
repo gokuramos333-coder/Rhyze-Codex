@@ -1,3 +1,5 @@
+import { prepareMilestones } from '@/lib/domain/engagement/class-milestones';
+import { origin, settings } from '@/lib/newsletters/repository';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { buildBirthdayReminderPlans } from '@/lib/domain/birthdays/birthday-reminders';
@@ -42,7 +44,13 @@ export async function POST(request: Request) {
   await Promise.all(plans.map((plan) => queueEmail(prisma, plan)));
 
   const gifts = await runBirthdayGifts();
+  const milestones = await prepareMilestones(prisma, new Date(), {
+    approverEmail: process.env.BIRTHDAY_GIFT_APPROVED_BY ?? '',
+    origin: origin(),
+    postalAddress: (await settings()).postalAddress,
+  });
   return NextResponse.json({
+    milestones,
     birthdayGifts: gifts,
     peopleChecked: people.length,
     emailsQueued: plans.length,

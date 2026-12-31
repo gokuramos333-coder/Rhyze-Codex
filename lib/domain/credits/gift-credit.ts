@@ -74,7 +74,7 @@ export function isPurchasedGiftAccount(account: Pick<GiftAccount, 'id'>) {
 
 export const BIRTHDAY_CLASS_PREFIX = 'gift-credit:CLASS:birthday:';
 export function isSelectableGiftAccount(account: Pick<GiftAccount, 'id'>) {
-  return isPurchasedGiftAccount(account) || Boolean(account.id?.startsWith(BIRTHDAY_CLASS_PREFIX));
+  return /^gift-credit:(CLASS|EVENT):milestone:/.test(account.id ?? '') || isPurchasedGiftAccount(account) || Boolean(account.id?.startsWith(BIRTHDAY_CLASS_PREFIX));
 }
 
 /** Some advertised events retain normal class admission for monthly members. */

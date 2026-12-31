@@ -1,3 +1,4 @@
+import { MILESTONE_TEMPLATE, milestoneDeliverable } from '@/lib/domain/engagement/class-milestones';
 import { BIRTHDAY_GIFT_TEMPLATE, birthdayEmailEnabled, birthdayStillDeliverable } from '@/lib/domain/birthdays/birthday-class';
 import { ABSENCE_TEMPLATE, WEEKLY_ABSENCE_TEMPLATE, absenceStillDeliverable } from '@/lib/domain/engagement/member-absence';
 import { Resend } from 'resend';
@@ -89,7 +90,8 @@ export async function runNewsletterBatch() {
     });
     if (!claimed.count) continue;
     const birthdayGift = recipient.campaign.templateType === BIRTHDAY_GIFT_TEMPLATE;
-    const current = birthdayGift ? [] : (await loadCustomers(30, true)).filter(
+    const personalReward = birthdayGift || recipient.campaign.templateType === MILESTONE_TEMPLATE;
+    const current = personalReward ? [] : (await loadCustomers(30, true)).filter(
       (c) => c.email.trim().toLowerCase() === recipient.email,
     );
     const suppression = await prisma.marketingSuppression.findUnique({
@@ -97,7 +99,7 @@ export async function runNewsletterBatch() {
     });
     const reason =
       suppression?.reason ||
-      (!birthdayGift && (!current.length ? 'Recipient unavailable' : current.map((c) => eligibility(c)).find(Boolean)));
+      (!personalReward && (!current.length ? 'Recipient unavailable' : current.map((c) => eligibility(c)).find(Boolean)));
     if (reason) {
       await prisma.newsletterRecipient.update({
         where: { id: recipient.id },
@@ -121,6 +123,10 @@ export async function runNewsletterBatch() {
     }
     if (latest.templateType === BIRTHDAY_GIFT_TEMPLATE && !await birthdayStillDeliverable(prisma, latest.sentSnapshot)) {
       await prisma.newsletterRecipient.update({ where: { id: recipient.id }, data: { status: 'EXCLUDED', exclusionReason: 'Birthday email is no longer eligible', leaseAt: null } });
+      continue;
+    }
+    if (latest.templateType === MILESTONE_TEMPLATE && !await milestoneDeliverable(prisma, latest.sentSnapshot, recipient.userId, recipient.email, new Date())) {
+      await prisma.newsletterRecipient.update({where:{id:recipient.id}, data:{status:'EXCLUDED',exclusionReason:'Milestone grant, sender or recipient could not be verified',leaseAt:null}});
       continue;
     }
     const snapshot = latest.sentSnapshot as unknown as FrozenNewsletter;
@@ -191,7 +197,7 @@ export async function runNewsletterBatch() {
           },
           tags: [
             // Annual birthday campaign IDs contain colons, which Resend rejects in tag values.
-            ...(birthdayGift ? [] : [{ name: 'campaign_id', value: latest.id }]),
+            ...(personalReward ? [] : [{ name: 'campaign_id', value: latest.id }]),
             { name: 'recipient_id', value: recipient.id },
           ],
         },

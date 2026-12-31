@@ -59,6 +59,7 @@ export default async function NewBookingPage(
   const offerAccount = !demo && !missingWaiver && !availability.soldOut ? await prisma.creditAccount.findFirst({
     where: { userId: user.id, OR: [
       { id: { startsWith: `gift-credit:${occurrence.template.isEvent ? 'EVENT' : 'CLASS'}:sold:` }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } },
+      { id: { startsWith: `gift-credit:${occurrence.template.isEvent ? 'EVENT' : 'CLASS'}:milestone:` }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } },
       ...(isMemberClassEvent(occurrence.template) ? [{ id: { startsWith: 'gift-credit:EVENT:sold:' }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } }] : []),
       ...(!occurrence.template.isEvent ? [{ id: { startsWith: BIRTHDAY_CLASS_PREFIX }, validFrom: { lte: now }, validUntil: { gt: occurrence.startAt } }] : []),
       { id: { startsWith: INTRO_ACCOUNT_PREFIX }, OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
